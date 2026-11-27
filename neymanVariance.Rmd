@@ -1,0 +1,192 @@
+---
+title: "Neyman Variance"
+output:
+  pdf_document:
+    latex_engine: xelatex
+date: "2026-11-27"
+fontsize: 12pt
+---
+
+The goal of this report is to visualize how the covariance matrix impacts the assumption
+that the Neyman follows a non-central Chi-Squared distribution where the non-centrality
+parameter (ncp) is 0 under the null. The reason we want to investigate this is so we can understand 
+whether our method of choosing an upper-bound for the ncp is appropriate or not. 
+Specifically, we want to know whether the upper bounds on the ncp are conservative, or not.
+This information will help us interpret the Cinder Cone (CC) plots; in particular, if 
+we know the estimate on the ncp is conservative, meaning it is actually larger than 
+estimated, then if we have CC plots that indicate non-uniformity of the test p-values,
+then we know that the test (and its p-values) are at least this non-uniform. To 
+analyze this, I simply overlay the density of the observed Neyman statistic with 
+the associated non-central Chi-Square distribution with the estimated ncp via MLE. 
+I propose that if the observed density has larger variance than the reference, then
+the estimate of the ncp will be conservative, so our CC plot method should be 
+acceptable. There are cases where this does not hold, however, in such situations, 
+the distribution from which the data we are performing a t-test on is clearly 
+non-normal; because of this, it's likely a non-issue since we want to focus on cases
+where data can appear normal but lead to an invalid t-test. One thing to note, the
+observed and reference density are centered at the same location.
+
+The general approach taken in this file is to skip the t-test and Neyman estimation
+part, and immediately skip to simulating the Neyman statistics, which under the null, 
+are Standard Normal. Because of this, all I do in this file is simulate a MVN with 
+a fixed (but configurable) mean for the basis coefficients but changing covariance
+matrices. Currently, the mean is set to 5 for all marginal Normals. Before I show 
+these results, i show some sample cases from the t, Gamma, and LogNormal.
+
+Disclaimer: This is a zoo.
+
+```{r include=FALSE}
+source("legendre_Fun.R")
+n.t.list <- c(10, 100); n.neyman <- 2000; n.legendre <- 2000
+```
+
+```{r include=FALSE}
+# Some Grids:
+
+# ===== Uncorrelated, Var != 1
+
+variance.grid <- list(
+  c(1, 1, 1, 1),       # Null covariance
+  c(1.5, 1, 1, 1),
+  c(2, 1, 1, 1),
+  c(2, 2, 0.5, 0.5),  # Your previous example
+  c(3, 2, 1, 0.5),
+  c(4, 2, 1, 1),
+  c(4, 4, 0.5, 0.5),
+  c(0.5, 0.5, 0.5, 0.5)
+)
+
+variance.mat <- lapply(variance.grid, diag)
+
+# ===== Correlated, Var = 1
+
+rho.grid <- c(-0.3, -0.2, -0.1, 0,
+              0.1, 0.2, 0.3, 0.5, 0.8)
+
+cor.grid <- lapply(rho.grid, function(rho) {
+  matrix(rho, 4, 4) + diag(1 - rho, 4)
+})
+
+# ===== Correlated, Var != 1
+
+sd.grid <- list(
+  c(1, 1, 1, 1),
+  c(2, 1, 1, 0.5),
+  c(2, 2, 1, 1),
+  c(2, 2, 0.5, 0.5)
+)
+
+rho.grid2 <- c(-0.1, 0.1, 0.3, 0.5)
+
+combined.grid <- unlist(
+  lapply(sd.grid, function(sds) {
+    lapply(rho.grid2, function(rho) {
+      R <- matrix(rho, 4, 4)
+      diag(R) <- 1
+      diag(sds) %*% R %*% diag(sds)})
+    }), 
+  recursive = FALSE)
+```
+
+
+\newpage
+**t(df = 2)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+t2 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "t", list(df = 2),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(t2$`10`$stat[,1:4]), cov(t2$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(t2$`10`$stat[,1:4])), unname(colMeans(t2$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+**t(df = 5)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+t5 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "t", list(df = 5),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(t5$`10`$stat[,1:4]), cov(t5$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(t5$`10`$stat[,1:4])), unname(colMeans(t5$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+**Gamma(rate = 1)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+gamma1 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 1),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(gamma1$`10`$stat[,1:4]), cov(gamma1$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(gamma1$`10`$stat[,1:4])), unname(colMeans(gamma1$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+**Gamma(rate = 4)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+gamma4 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 4),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(gamma4$`10`$stat[,1:4]), cov(gamma4$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(gamma4$`10`$stat[,1:4])), unname(colMeans(gamma4$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+**logN(sdLog = 1)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+lognorm1 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "lognorm", list(sdlog = 1),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(lognorm1$`10`$stat[,1:4]), cov(lognorm1$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(lognorm1$`10`$stat[,1:4])), unname(colMeans(lognorm1$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+**logN(sdLog = 0.5)**
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+lognorm05 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "lognorm", list(sdlog = 0.5),
+                    which.basis = 1:4, chunk.neyman = 1000, 
+                    t.p.out = "left", ney.p.out = "left")
+
+Sigma.grid <- list(cov(lognorm05$`10`$stat[,1:4]), cov(lognorm05$`100`$stat[,1:4]))
+mu.grid <- list(unname(colMeans(lognorm05$`10`$stat[,1:4])), unname(colMeans(lognorm05$`100`$stat[,1:4])))
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+```
+
+\newpage
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+varianceNeyman.wrap(n.neyman, 
+                    c(rep(list(rep(5, 4)), length(variance.mat))),
+                    variance.mat, rep(NA, length(variance.mat)))
+```
+
+\newpage
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+varianceNeyman.wrap(n.neyman, 
+                    c(rep(list(rep(5, 4)), length(cor.grid))), 
+                    cor.grid, rep(NA, length(cor.grid)))
+```
+
+\newpage
+
+```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
+varianceNeyman.wrap(n.neyman, 
+                    c(rep(list(rep(5, 4)), length(combined.grid))), 
+                    combined.grid, rep(NA, length(combined.grid)))
+```

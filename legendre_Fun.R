@@ -8,6 +8,9 @@ library(ggplot2)
 library(dplyr)
 library(purrr)
 library(checkPlotR)
+library(ddst)
+library(MASS)
+library(bbmle)
 
 # ===== Perform Neyman Smoothness Test
 
@@ -67,6 +70,15 @@ tTest.legendre.chunk.nlist <- function(
   neyman <- map(n.t.list, .f = function(n.t){
     
     # Initialize output
+    zad.stat <- matrix(
+      NA_real_,
+      nrow = n.neyman,
+      ncol = 2,
+      dimnames = list(
+        NULL, c("AD", "ZAD")
+      )
+    )
+    
     neyman.stat <- matrix(
       NA_real_,
       nrow = n.neyman,
@@ -111,31 +123,32 @@ tTest.legendre.chunk.nlist <- function(
       )
       
       # Calculate PianoPlot statistics
+      ad <- apply(pval.matrix, MARGIN = 2, FUN = zhang.AD, use.zhang = FALSE)
+      zad <- apply(pval.matrix, MARGIN = 2, FUN = zhang.AD, use.zhang = TRUE)
+      zad.stat[start:end,] <- cbind(ad, zad)
+      
       theta.mat <- legendre.coef(pval.matrix, which.basis)
       stats.pvals <- legendre.pval(n.legendre, theta.mat, ney.p.out)
       neyman.p[start:end,] <- stats.pvals$p
       neyman.stat[start:end,] <- stats.pvals$stat
     }
-    return(list("stat" = neyman.stat, "p" = neyman.p))
+    return(list("stat" = neyman.stat, "p" = neyman.p, "zad" = zad.stat))
   }
   )
   return(neyman)
 }
 
-legendre.coef <- function(p.vals, which.basis = c(1,2,3,4,5,6)){
+legendre.coef <- function(p.vals, which.basis = 1:6) {
   
-  theta.mat <- cbind(
-    theta1 = colMeans(sqrt(3)*(2*p.vals - 1)),
-    theta2 = colMeans(sqrt(5)*(6*p.vals^2 - 6*p.vals + 1)),
-    theta3 = colMeans(sqrt(7)*(20*p.vals^3 - 30*p.vals^2 + 12*p.vals - 1)),
-    theta4 = colMeans(3*(70*p.vals^4 - 140*p.vals^3 + 90*p.vals^2 - 20*p.vals + 1)),
-    theta5 = colMeans(sqrt(11)*(252*p.vals^5 - 630*p.vals^4 +
-                                  560*p.vals^3 - 210*p.vals^2 + 30*p.vals - 1)),
-    theta6 = colMeans(sqrt(13)*(924*p.vals^6 - 2772*p.vals^5 +
-                                  3150*p.vals^4 - 1680*p.vals^3 +
-                                  420*p.vals^2 - 42*p.vals + 1))
-  )
-  return(theta.mat[,which.basis])
+  theta.mat <- sapply(which.basis, function(j) {
+    colMeans(
+      ddst:::ddst.base.legendre(p.vals, j),
+      na.rm = TRUE
+    )
+  })
+  
+  colnames(theta.mat) <- paste0("theta", which.basis)
+  theta.mat
 }
 
 legendre.pval <- function(n.legendre, theta.mat, ney.p.out){
@@ -234,15 +247,18 @@ tTest.pvalRaw.nlist <- function(
 
 # ===== Plot the t-test p-values and the joint neyman p-values
 
-diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level = 0.95, quantile = 0.95){ 
+diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, 
+                            n.t.list, sim.dist, dist.args, 
+                            which.basis, level = 0.95, quantile = 0.95){ 
   n <- length(n.t.list)
   
-  titlesRaw <- switch (
+  titlesMain <- switch(
     sim.dist,
-    norm = sprintf("Raw t-test: N(sd = %s, n = %s)", dist.args$sd, n.t.list),
-    t = sprintf("Raw t-test: t(df = %s, n = %s)", dist.args$df, n.t.list),
-    lognorm = sprintf("Raw t-test: logN(meanLog = %s, sdLog = %s, n = %s)", dist.args$meanlog, dist.args$sdlog, n.t.list),
-    gamma = sprintf("Raw t-test: gamma(shape = %s, rate = %s, n = %s)", dist.args$shape, dist.args$rate, n.t.list)
+    norm = sprintf("Normal(sd = %s)", dist.args$sd),
+    t = sprintf("t(df = %s)", dist.args$df),
+    lognorm = sprintf("LogNormal(meanLog = %s, sdLog = %s)", dist.args$meanlog, dist.args$sdlog),
+    gamma = sprintf("Gamma(shape = %s, rate = %s)", dist.args$shape, dist.args$rate),
+    beta = sprintf("Forcing Beta(shape1 = %s, shape2 = %s)", dist.args$shape1, dist.args$shape2)
   )
   
   ncp.null <- ncps.tibble(neyman.null, level)
@@ -251,18 +267,37 @@ diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist
   plots <- list()
   
   for (i in 1:n){
-    title <- titlesRaw[i]
-    plots[[i]] <- pianoPlot(pvalRaw[[i]], titlesRaw[i])
+    title <- ifelse(sim.dist == "beta",
+                    sprintf("Raw t-test:"), 
+                    sprintf("Raw t-test: (n = %s)", n.t.list[i]))
+    plots[[i]] <- pianoPlot(pvalRaw[[i]], title)
   }
   for (i in 1:n){
     title <- sprintf("Neyman Smooth Test (b = %s)", toString(which.basis))
     plots[[n+i]] <- pianoPlot(neyman.obs[[i]][["p"]][,"joint"], title)
   }
   for (i in 1:n){
-    ncp.threshold <- quantile(ncp.null[[i]]$upper, probs = quantile)
-    plots[[2*n+i]] <- volcanoPlot(ncp.obs[[i]], target = ncp.threshold, orderFun = volcano)
+    plots[[2*n+i]] <- compareChi(length(which.basis), observed = neyman.obs[[i]][["stat"]][,"joint"],
+                                 n.t = n.t.list[i], n.neyman = 2000)$plot
   }
-  gridExtra::grid.arrange(grobs = plots, nrow = 3, ncol = n)
+  for (i in 1:n){
+    ncp.threshold <- quantile(ncp.null[[i]]$upper, probs = quantile)
+    plots[[3*n+i]] <- volcanoPlot(ncp.obs[[i]], target = ncp.threshold, orderFun = volcano)
+  }
+  
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(y = 0.47, height = 0.94))
+  grid::grid.draw(gridExtra::arrangeGrob(grobs = plots, nrow = 4, ncol = n))
+  grid::popViewport()
+  
+  grid::grid.text(
+    titlesMain,
+    x = 0.5,
+    y = 0.97,
+    vjust = 0.5,
+    gp = grid::gpar(fontsize = 15, fontface = 1)
+  )
+  
 }
 
 
@@ -278,6 +313,30 @@ legendre.wrap <- function(
     level = 0.95, quantile = 0.95)
 {
   
+  # -----
+  # Robustness 
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1)
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  # -----
+  
   neyman.null <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, "norm", 
                                             dist.args = list(sd = 1), which.basis, 
                                             chunk.neyman, t.p.out, ney.p.out)
@@ -288,10 +347,81 @@ legendre.wrap <- function(
   
   pvalRaw <- tTest.pvalRaw.nlist(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
   
-  diagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  plot <- diagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  
+  return(list("neyman" = neyman.obs, "plot" = plot))
 }
 
 
+legendre.compare <- function(
+    n.neyman, n.legendre, n.t.list,
+    sim.dist = c("norm", "t", "lognorm", "gamma"),
+    dist.args = list(),
+    which.basis = 1:6,
+    chunk.neyman = 10, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
+    quantile = 0.95)
+{
+  
+  # -----
+  # Robustness 
+  sim.dist <- match.arg(sim.dist)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1)
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  # -----
+  
+  set.seed(1)
+  neyman.null <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, "norm", 
+                                            dist.args = list(sd = 1), which.basis, 
+                                            chunk.neyman, t.p.out, ney.p.out)
+  
+  set.seed(1)
+  neyman.obs <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, 
+                                           sim.dist, dist.args, which.basis, 
+                                           chunk.neyman, t.p.out, ney.p.out)
+  
+  names(n.t.list) <- unique(n.t.list)
+  
+  m <- map(n.t.list, .f = function(x){
+    null <- neyman.null[[toString(x)]]
+    alt <- neyman.obs[[toString(x)]]
+    
+    zadThresh.null <- quantile(null$zad[,"ZAD"], p = quantile)
+    neyThresh.null <- quantile(null$stat[,"joint"], p = quantile)
+    
+    zad.pow <- mean(alt$zad[,"ZAD"] >= zadThresh.null)
+    ney.pow <- mean(alt$stat[,"joint"] >= neyThresh.null)
+    
+    return(c(
+      "sim.dist" = sim.dist,
+      "dist.args" = dist.args,
+      "zad" = zad.pow,
+      setNames(ney.pow, paste0("ney.", max(which.basis)))
+    ))
+    
+  })
+  
+  t <- do.call(rbind, m)
+  
+  return(t)
+}
 
 # ===== Non-Centrality Parameter
 
@@ -378,18 +508,481 @@ pianoPlot <- function(x, title) {
 }
 
 
+# ----- Simulate under null
+
+neyman.null <- function(
+    n.neyman, n.legendre.list,
+    which.basis = c(1,2,3,4,5,6),
+    chunk.neyman = 10, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left")
+){
+  
+  # Select distribution and default parameters
+  t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  
+  # Check basic requirements
+  if (any(n.legendre < 1) ||  n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  # Set names in n.t.list for nice map() outputs
+  names(n.legendre.list) <- unique(n.legendre.list)
+  
+  neyman <- map(n.legendre.list, .f = function(n.legendre){
+    
+    # Initialize output
+    neyman.stat <- matrix(
+      NA_real_,
+      nrow = n.neyman,
+      ncol = length(which.basis) + 1,
+      dimnames = list(
+        NULL,
+        c(paste0("theta", which.basis), "joint")
+      )
+    )
+    neyman.p <- neyman.stat
+    
+    starts <- seq(1, n.neyman, chunk.neyman)
+    for (start in starts){
+      
+      end <- min(start + chunk.neyman - 1, n.neyman)
+      k <- end - start + 1
+      tot.pvals <- k * n.legendre
+      
+      # Generate uniform observations
+      pval.matrix <- matrix(
+        do.call(runif, list(n = tot.pvals)),
+        nrow = n.legendre,
+        ncol = k
+      )
+      
+      # Calculate PianoPlot statistics
+      theta.mat <- legendre.coef(pval.matrix, which.basis)
+      stats.pvals <- legendre.pval(n.legendre, theta.mat, ney.p.out)
+      neyman.p[start:end,] <- stats.pvals$p
+      neyman.stat[start:end,] <- stats.pvals$stat
+    }
+    return(list("stat" = neyman.stat, "p" = neyman.p))
+  }
+  )
+  return(neyman)
+}
+
+# -----
+
+compareChi <- function(df, observed, n.t, n.neyman, silent = FALSE){
+  
+  stat.dat <- observed
+  ney.mle <- mle.est(stat.dat, df = df)
+  ncp.ref <- coef(ney.mle)["ncp"]
+  ref.sim <- rchisq(n.neyman, df = df, ncp = ncp.ref)
+  
+  mean.ref <- df + ncp.ref; mean.obs <- mean(stat.dat)
+  var.ref <- 2*(df + 2*ncp.ref); var.obs <- var(stat.dat)
+  quant.ref <- quantile(ref.sim, p = c(0.05, 0.95))
+  quant.obs <- quantile(stat.dat, p = c(0.05, 0.95))
+  
+  lower.diff <- quant.ref[["5%"]] - quant.obs[["5%"]]
+  upper.diff <- quant.obs[["95%"]] - quant.ref[["95%"]]
+  
+  plot <-
+    ggplot() +
+    geom_density(data = as_tibble(stat.dat), aes(x=value, color = "Empirical")) +
+    geom_density(data = as_tibble(ref.sim), aes(x=value, colour = "Reference")) +
+    labs(x = "ncp", title = "Empirical vs Reference Distribution",
+         color = "Distibution") +
+    theme_classic() 
+  
+  if (!silent) {
+    cat(sprintf("Sample Size: %d  \n", n.t))
+    cat(sprintf("Reference NCP: %.3f  \n", ncp.ref))
+    cat(sprintf("Reference Exp: %.3f; Observed Exp: %.3f  \n", mean.ref, mean.obs))
+    cat(sprintf("Reference Var: %.3f; Observed Var: %.3f  \n", var.ref, var.obs))
+    cat(paste0("Reference Pr%: ", paste(sprintf("%s = %.3f", names(quant.ref), quant.ref), collapse = "; "), "  \n"))
+    cat(paste0("Observed Pr%: ", paste(sprintf("%s = %.3f", names(quant.obs), quant.obs), collapse = "; "), "  \n"))
+    cat(sprintf("Var(Obs) > Var(Ref): %s; Lower Diff = %.3f; Upper Diff = %.3f  \n", var.obs > var.ref, lower.diff, upper.diff))
+  }
+  
+  # cat("\n\n\\vspace{1cm}\n\n")
+  
+  return(list("plot" = plot, "q.comp" = c(lower.diff, upper.diff)))
+}
+
+# -----
+
+#legendre.coef <- function(p.vals, which.basis = c(1,2,3,4,5,6)){
+#  
+#  theta.mat <- cbind(
+#    theta1 = colMeans(sqrt(3)*(2*p.vals - 1), na.rm = TRUE),
+#    theta2 = colMeans(sqrt(5)*(6*p.vals^2 - 6*p.vals + 1), na.rm = TRUE),
+#    theta3 = colMeans(sqrt(7)*(20*p.vals^3 - 30*p.vals^2 +
+#                                 12*p.vals - 1), na.rm = TRUE),
+#    theta4 = colMeans(3*(70*p.vals^4 - 140*p.vals^3 +
+#                           90*p.vals^2 - 20*p.vals + 1), na.rm = TRUE),
+#    theta5 = colMeans(sqrt(11)*(252*p.vals^5 - 630*p.vals^4 +
+#                                  560*p.vals^3 - 210*p.vals^2 +
+#                                  30*p.vals - 1), na.rm = TRUE),
+#    theta6 = colMeans(sqrt(13)*(924*p.vals^6 - 2772*p.vals^5 +
+#                                  3150*p.vals^4 - 1680*p.vals^3 +
+#                                  420*p.vals^2 - 42*p.vals + 1), na.rm = TRUE)
+#  )
+#  return(theta.mat[,which.basis])
+#}
+
+#neyman.null <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, 
+#                                          "norm", dist.args = list(sd = 1), 
+#                                          which.basis, chunk.neyman)
 
 
 
+zhang.AD <- function(data, use.zhang = TRUE){
+  n <- length(data)
+  d <- sort(data)
+  i <- 1:n
+  
+  if (use.zhang)
+    ad <- -sum((log(d)/(n-i+0.5)) + (log(1-d)/(i-0.5)))
+  else 
+    ad <- (-2/n)*sum((i-0.5)*log(d) + (n-i+0.5)*log(1-d)) - n
+  return(ad)
+}
 
 
+# =====
 
+tTest.legendre <- function(
+    n.neyman, n.legendre, n.t.list,
+    sim.dist = c("norm", "t", "lognorm", "gamma", "beta"),
+    dist.args = list(), 
+    which.basis = c(1,2,3,4,5,6),
+    chunk.neyman = 10, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left")
+){
+  
+  # Select distribution and default parameters
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1),
+    beta    = list(shape1 = 1, shape2 = 1) 
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  # Select random generation function
+  rfun <- switch(
+    sim.dist,
+    norm    = rnorm,
+    t       = rt,
+    lognorm = rlnorm,
+    gamma   = rgamma,
+    beta    = rbeta
+  )
+  
+  # Determine theoretical population mean
+  pop.mean <- switch(
+    sim.dist,
+    norm    = 0,
+    t       = 0,
+    lognorm = exp(dist.args$meanlog + dist.args$sdlog^2 / 2),
+    gamma   = dist.args$shape / dist.args$rate,
+    beta = 0.5 # not actually neeeded
+  )
+  
+  # Check basic requirements
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  
+  # Set names in n.t.list for nice map() outputs
+  names(n.t.list) <- unique(n.t.list)
+  
+  neyman <- map(n.t.list, .f = function(n.t){
+    
+    # Initialize output
+    zad.stat <- matrix(
+      NA_real_,
+      nrow = n.neyman,
+      ncol = 2,
+      dimnames = list(
+        NULL, c("AD", "ZAD")
+      )
+    )
+    
+    neyman.stat <- matrix(
+      NA_real_,
+      nrow = n.neyman,
+      ncol = length(which.basis) + 1,
+      dimnames = list(
+        NULL,
+        c(paste0("theta", which.basis), "joint")
+      )
+    )
+    neyman.p <- neyman.stat
+    
+    starts <- seq(1, n.neyman, chunk.neyman)
+    for (start in starts){
+      
+      end <- min(start + chunk.neyman - 1, n.neyman)
+      k <- end - start + 1
+      tot.pvals <- k * n.legendre
+      
+      if(sim.dist == "beta"){
+        pval.matrix <- matrix(
+          do.call(rfun, c(list(n = tot.pvals), dist.args)),
+          nrow = n.legendre,
+          ncol = k
+        )
+      }
+      else{
+        # Generate and center observations
+        t.data <- matrix(
+          do.call(rfun, c(list(n = n.t * tot.pvals), dist.args)) - pop.mean,
+          nrow = n.t,
+          ncol = tot.pvals
+        )
+        
+        # Calculate one-sample t-statistics
+        xbar <- colMeans(t.data)
+        s2 <- (colSums(t.data^2) - n.t * xbar^2) / (n.t - 1)
+        test.statistic.temp <- xbar / sqrt(s2 / n.t)
+        
+        # Calculate left-tailed (or two-tailed) p-values
+        pvals <- switch(
+          t.p.out,
+          two  = 2 * pt(-abs(test.statistic.temp), df = n.t - 1),
+          left = pt(test.statistic.temp, df = n.t - 1, lower.tail = TRUE)
+        )
+        
+        pval.matrix <- matrix(
+          pvals,
+          nrow = n.legendre,
+          ncol = k
+        )
+      }
+      
+      # Calculate PianoPlot statistics
+      ad <- apply(pval.matrix, MARGIN = 2, FUN = zhang.AD, use.zhang = FALSE)
+      zad <- apply(pval.matrix, MARGIN = 2, FUN = zhang.AD, use.zhang = TRUE)
+      zad.stat[start:end,] <- cbind(ad, zad)
+      
+      theta.mat <- legendre.coef(pval.matrix, which.basis)
+      stats.pvals <- legendre.pval(n.legendre, theta.mat, ney.p.out)
+      neyman.p[start:end,] <- stats.pvals$p
+      neyman.stat[start:end,] <- stats.pvals$stat
+    }
+    return(list("stat" = neyman.stat, "p" = neyman.p, "zad" = zad.stat))
+  }
+  )
+  return(neyman)
+}
 
+# =====
 
+tTest.pvalRaw <- function(
+    n.legendre, n.t.list,
+    sim.dist = c("norm", "t", "lognorm", "gamma", "beta"),
+    dist.args = list(), t.p.out = c("two", "left")
+){
+  
+  # Select distribution and default parameters
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1),
+    beta    = list(shape1 = 1, shape2 = 1) 
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  # Select random generation function
+  rfun <- switch(
+    sim.dist,
+    norm    = rnorm,
+    t       = rt,
+    lognorm = rlnorm,
+    gamma   = rgamma,
+    beta    = rbeta
+  )
+  
+  # Determine theoretical population mean
+  pop.mean <- switch(
+    sim.dist,
+    norm    = 0,
+    t       = 0,
+    lognorm = exp(dist.args$meanlog + dist.args$sdlog^2 / 2),
+    gamma   = dist.args$shape / dist.args$rate,
+    beta    = 0.5 # not needed
+  )
+  
+  # Check basic requirements
+  if (any(n.t.list < 2) || n.legendre < 1)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  
+  t.data.all <- map(n.t.list, .f = function(n.t){
+    
+    if(sim.dist == "beta"){
+      pvals <- do.call(rfun, c(list(n.legendre), dist.args))
+    }
+    else{
+      t.data <- matrix(
+        do.call(rfun, c(list(n = n.t * n.legendre), dist.args)) - pop.mean,
+        nrow = n.t,
+        ncol = n.legendre
+      )
+      
+      # Calculate one-sample t-statistics
+      xbar <- colMeans(t.data)
+      s2 <- (colSums(t.data^2) - n.t * xbar^2) / (n.t - 1)
+      test.statistic.temp <- xbar / sqrt(s2 / n.t)
+      
+      # Calculate left-tailed p-values
+      pvals <- switch(
+        t.p.out,
+        two  = 2 * pt(-abs(test.statistic.temp), df = n.t - 1),
+        left = pt(test.statistic.temp, df = n.t - 1, lower.tail = TRUE)
+      )
+      }
+    
+    return(pvals)
+    }
+  )
+  
+  return(t.data.all)
+}
 
+legendre.wrap2 <- function(
+    n.neyman, n.legendre, n.t.list,
+    sim.dist = c("norm", "t", "lognorm", "gamma","beta"),
+    dist.args = list(),
+    which.basis = 1:4,
+    chunk.neyman = 10, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
+    level = 0.95, quantile = 0.95)
+{
+  
+  # -----
+  # Robustness 
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1),
+    beta    = list(shape1 = 1, shape2 = 1)
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  # -----
+  
+  neyman.null <- tTest.legendre(n.neyman, n.legendre, n.t.list, "norm", 
+                                            dist.args = list(sd = 1), which.basis, 
+                                            chunk.neyman, t.p.out, ney.p.out)
+  
+  neyman.obs <- tTest.legendre(n.neyman, n.legendre, n.t.list, sim.dist, 
+                                           dist.args, which.basis, chunk.neyman, 
+                                           t.p.out, ney.p.out)
+  
+  pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
+  
+  plot <- diagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  
+  return(list("neyman" = neyman.obs, "plot" = plot))
+}
 
+# =====
 
+varianceNeyman <- function(n.neyman, mu, Sigma, which.basis){
+  
+  z.mat <- mvrnorm(n.neyman,mu,Sigma) # null: root(n)*theta_k ~ N(0,1)
+  statistic.joint <- rowSums(z.mat^2)
+  stat <- cbind(z.mat, statistic.joint)
+  colnames(stat) <- c(paste0("theta", which.basis),"joint")
+  return(stat)
+}
 
+varianceNeyman.wrap <- function(n.neyman, mu, Sigma.grid, n.t.list) {
+  
+  for (i in seq_along(Sigma.grid)) {
+    
+    Sigma <- Sigma.grid[[i]]
+    
+    rownames(Sigma) <- paste0("V", 1:4)
+    colnames(Sigma) <- paste0("V", 1:4)
+    
+    cat("\n\n")
+    cat(sprintf("## Covariance Configuration %d\n\n", i))
+    
+    Sigma.df <- as.data.frame(Sigma)
+    Sigma.df <- cbind(Variable = rownames(Sigma), Sigma.df)
+    
+    cat(knitr::kable(
+      Sigma.df,
+      digits = 3,
+      format = "pipe",
+      row.names = FALSE
+    ), sep = "\n")
+    
+    cat("\n\n")
+    
+    vn <- varianceNeyman(n.neyman, mu[[i]], Sigma, 1:4)
+    cvn <- compareChi(4, vn[, "joint"], n.t.list[i], n.neyman)
+    
+    cat("\n\n\\vspace{1cm}\n\n")
+    print(cvn$plot)
+    
+    cat("\n\n\\newpage\n\n")
+  }
+}
+
+# =====
+
+null.llk <- function(df, ncp, x) {
+  -sum(dchisq(x, df = df, ncp = ncp, log = TRUE))
+}
+
+mle.est <- function(dat, df){
+  mle2(
+    null.llk,
+    start = list(ncp = 0),
+    fixed = list(df = df),
+    data = list(x = dat),
+    method = "L-BFGS-B",
+    lower = c(ncp = 0),
+    trace = FALSE
+  )
+}
+# pianos for the 3 non-central chi approaches
 
 
 
