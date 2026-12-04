@@ -1,0 +1,141 @@
+---
+title: "neymanZoo"
+output:
+  pdf_document:
+    latex_engine: xelatex
+date: "2026-11-30"
+fontsize: 12pt
+---
+
+```{r include=FALSE}
+source("legendre_Fun.R")
+n.neyman <- 2000; n.legendre <- 2000; n.t.list <- c(10, 100)
+which.basis <- 1:4
+```
+
+This document was made in response to the desire to see how the method performs for distributions aside from t. I provide 5 examples for a t, gamma, and lognormal distribution. Each set of samples is shown in an order where the data generating distribution becomes increasingly Normal (but not always to the full extent). 
+
+These plots now include the density comparisons shown in the neymanVariance document. As a recap, these densities are meant to indiciate to us whether our approach of choosing the 
+upper ncp bound via chiLimit() is acceptable since we assume the distribution of Neyman statistics strictly follows a non-central chi-squared distribution. I am currently looking at ways to improve the ncp upper bound estimation by using a scaled non-central chi-squared distribution where I use moment matching to determine the scaling constant and non-centrality parameter.   
+
+\newpage
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+df2 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 2), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+df5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 5), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+df10 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 10), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+df15 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+                      dist.args = list(df = 15), which.basis = 1:4, 
+                      chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                      level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+df30 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+                      dist.args = list(df = 30), which.basis = 1:15, 
+                      chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                      level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+gamma1 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+                     dist.args = list(shape = 1), which.basis = 1:4, 
+                     chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                     level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+gamma2 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+                     dist.args = list(shape = 2), which.basis = 1:4, 
+                     chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                     level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+gamma3 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+                     dist.args = list(shape = 3), which.basis = 1:4, 
+                     chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                     level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+gamma4 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+                     dist.args = list(shape = 4), which.basis = 1:4, 
+                     chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                     level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+gamma5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+                     dist.args = list(shape = 5), which.basis = 1:4, 
+                     chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                     level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+logn05 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+                        dist.args = list(meanlog = 0, sdlog = 5), which.basis = 1:4, 
+                        chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                        level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+logn04 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+                        dist.args = list(meanlog = 0, sdlog = 4), which.basis = 1:4, 
+                        chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                        level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+logn03 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+                        dist.args = list(meanlog = 0, sdlog = 3), which.basis = 1:4, 
+                        chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                        level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.pos='t', fig.width=8, message=FALSE, warning=FALSE, results='asis'}
+set.seed(1)
+logn02 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+                        dist.args = list(meanlog = 0, sdlog = 2), which.basis = 1:4, 
+                        chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                        level = 0.95, quantile = 0.95, moment.match = FALSE)
+```
+
+```{r}
+set.seed(1)
+logn01 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+                        dist.args = list(meanlog = 0, sdlog = 1), which.basis = 1:4, 
+                        chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+                        level = 0.95, quantile = 0.95, moment.match = FALSE)
+```

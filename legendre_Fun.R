@@ -138,7 +138,7 @@ tTest.legendre.chunk.nlist <- function(
   return(neyman)
 }
 
-legendre.coef <- function(p.vals, which.basis = 1:6) {
+legendre.coef <- function(p.vals, which.basis = 1:4) {
   
   theta.mat <- sapply(which.basis, function(j) {
     colMeans(
@@ -247,23 +247,14 @@ tTest.pvalRaw.nlist <- function(
 
 # ===== Plot the t-test p-values and the joint neyman p-values
 
-diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, 
+buildDiagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, 
                             n.t.list, sim.dist, dist.args, 
-                            which.basis, level = 0.95, quantile = 0.95){ 
+                            which.basis, level = 0.95, quantile = 0.95,
+                            moment.match = TRUE){ 
+  
   n <- length(n.t.list)
-  
-  titlesMain <- switch(
-    sim.dist,
-    norm = sprintf("Normal(sd = %s)", dist.args$sd),
-    t = sprintf("t(df = %s)", dist.args$df),
-    lognorm = sprintf("LogNormal(meanLog = %s, sdLog = %s)", dist.args$meanlog, dist.args$sdlog),
-    gamma = sprintf("Gamma(shape = %s, rate = %s)", dist.args$shape, dist.args$rate),
-    beta = sprintf("Forcing Beta(shape1 = %s, shape2 = %s)", dist.args$shape1, dist.args$shape2)
-  )
-  
-  ncp.null <- ncps.tibble(neyman.null, level)
-  ncp.obs <- ncps.tibble(neyman.obs, level)
-  
+  ncp.null <- ncps.tibble(neyman.null, level, moment.match)
+  ncp.obs <- ncps.tibble(neyman.obs, level, moment.match)
   plots <- list()
   
   for (i in 1:n){
@@ -277,17 +268,34 @@ diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null,
     plots[[n+i]] <- pianoPlot(neyman.obs[[i]][["p"]][,"joint"], title)
   }
   for (i in 1:n){
-    plots[[2*n+i]] <- compareChi(length(which.basis), observed = neyman.obs[[i]][["stat"]][,"joint"],
-                                 n.t = n.t.list[i], n.neyman = 2000)$plot
+    compareList <- compareChi2(length(which.basis), observed = neyman.obs[[i]][["stat"]][,"joint"],
+                               n.t = n.t.list[i], n.neyman = 2000, sim.dist)
+    plots[[2*n+i]] <- compareList$plot
   }
   for (i in 1:n){
     ncp.threshold <- quantile(ncp.null[[i]]$upper, probs = quantile)
     plots[[3*n+i]] <- volcanoPlot(ncp.obs[[i]], target = ncp.threshold, orderFun = volcano)
   }
   
+  return(list("plots" = plots, "summary" = compareList$summary))
+}
+
+drawDiagnosticPanel <- function(panel.list, n.t.list, sim.dist, dist.args){
+  
+  n <- length(n.t.list)
+  
+  titlesMain <- switch(
+    sim.dist,
+    norm = sprintf("Normal(sd = %s)", dist.args$sd),
+    t = sprintf("t(df = %s)", dist.args$df),
+    lognorm = sprintf("LogNormal(meanLog = %s, sdLog = %s)", dist.args$meanlog, dist.args$sdlog),
+    gamma = sprintf("Gamma(shape = %s, rate = %s)", dist.args$shape, dist.args$rate),
+    beta = sprintf("Forcing Beta(shape1 = %s, shape2 = %s)", dist.args$shape1, dist.args$shape2)
+  )
+  
   grid::grid.newpage()
   grid::pushViewport(grid::viewport(y = 0.47, height = 0.94))
-  grid::grid.draw(gridExtra::arrangeGrob(grobs = plots, nrow = 4, ncol = n))
+  grid::grid.draw(gridExtra::arrangeGrob(grobs = panel.list$plots, nrow = 4, ncol = n))
   grid::popViewport()
   
   grid::grid.text(
@@ -298,8 +306,10 @@ diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null,
     gp = grid::gpar(fontsize = 15, fontface = 1)
   )
   
+  cat("\n\n\\vspace{1cm}\n\n")
+  cat(panel.list$summary)
+  
 }
-
 
 # ===== Wrapper:
 
@@ -347,9 +357,10 @@ legendre.wrap <- function(
   
   pvalRaw <- tTest.pvalRaw.nlist(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
   
-  plot <- diagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile, moment.match)
+  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
   
-  return(list("neyman" = neyman.obs, "plot" = plot))
+  return(list("neyman" = neyman.obs, "panel.list" = panel.list))
 }
 
 
@@ -425,23 +436,38 @@ legendre.compare <- function(
 
 # ===== Non-Centrality Parameter
 
-chiLimit <- function(stat, df, level = 0.95) {
-	if (pchisq(stat, df) < 1-level) return(0)
-	uniroot(
-		function(l) pchisq(stat, df, ncp = l) - (1-level),
-		c(0, stat),
-		extendInt = "downX"
-	)$root
+chiLimit <- function(stat.dist, df, level = 0.95, moment.match = TRUE){
+  if (moment.match){
+    m <- mean(stat.dist); v <- var(stat.dist)
+    c <- (m - sqrt(m^2 - df*v/2))/df; ncp <- m/c - df
+  } else{
+    c <- 1; ncp <- 0
+    }
+  
+  scaledStat.dist <- stat.dist/c # N_k ~ c*Chi2(ncp)  
+  
+  uppers <- sapply(scaledStat.dist, function(stat){
+    if (pchisq(stat, df, ncp) < 1-level) return(0)
+    uniroot(
+      function(l) pchisq(stat, df, ncp = l) - (1-level),
+      c(0, stat^2),
+      extendInt = "downX"
+    )$root
+  })
+  
+  return(tibble("stat" = stat.dist, "statScaled" = scaledStat.dist, "upper" = uppers))
 }
 
 
-ncps.tibble <- function(neyman, level = 0.95){
+
+ncps.tibble <- function(neyman, level = 0.95, moment.match = TRUE){
   return(
     map(neyman, .f = function(x){
       stats <- x$stat
       df <- ncol(stats) - 1 # because `joint` included
-      smooth.stat <- stats[,"joint"]
-      tibble("stat" = smooth.stat, "upper" = sapply(smooth.stat, chiLimit, df, level))
+      stat.dist <- stats[,"joint"]
+      # tibble("stat" = stat.dist, "upper" = sapply(stat.dist, chiLimit, df, level))
+      chiLimit(stat.dist, df, level, moment.match)
     }
     )
   )
@@ -573,7 +599,7 @@ neyman.null <- function(
 
 # -----
 
-compareChi <- function(df, observed, n.t, n.neyman, silent = FALSE){
+compareChi <- function(df, observed, n.t, n.neyman, sim.dist, silent = FALSE){
   
   stat.dat <- observed
   ney.mle <- mle.est(stat.dat, df = df)
@@ -597,7 +623,7 @@ compareChi <- function(df, observed, n.t, n.neyman, silent = FALSE){
     theme_classic() 
   
   if (!silent) {
-    cat(sprintf("Sample Size: %d  \n", n.t))
+    if (sim.dist != "beta") sprintf("Sample Size: %d", n.t)
     cat(sprintf("Reference NCP: %.3f  \n", ncp.ref))
     cat(sprintf("Reference Exp: %.3f; Observed Exp: %.3f  \n", mean.ref, mean.obs))
     cat(sprintf("Reference Var: %.3f; Observed Var: %.3f  \n", var.ref, var.obs))
@@ -606,37 +632,49 @@ compareChi <- function(df, observed, n.t, n.neyman, silent = FALSE){
     cat(sprintf("Var(Obs) > Var(Ref): %s; Lower Diff = %.3f; Upper Diff = %.3f  \n", var.obs > var.ref, lower.diff, upper.diff))
   }
   
-  # cat("\n\n\\vspace{1cm}\n\n")
-  
   return(list("plot" = plot, "q.comp" = c(lower.diff, upper.diff)))
 }
 
+
+compareChi2 <- function(df, observed, n.t, n.neyman, sim.dist, silent = FALSE){ # rewrite this
+  
+  stat.dat <- observed
+  ney.mle <- mle.est(stat.dat, df = df)
+  ncp.ref <- coef(ney.mle)["ncp"]
+  ref.sim <- rchisq(n.neyman, df = df, ncp = ncp.ref)
+  
+  mean.ref <- df + ncp.ref; mean.obs <- mean(stat.dat)
+  var.ref <- 2*(df + 2*ncp.ref); var.obs <- var(stat.dat)
+  quant.ref <- quantile(ref.sim, p = c(0.05, 0.95))
+  quant.obs <- quantile(stat.dat, p = c(0.05, 0.95))
+  
+  lower.diff <- quant.ref[["5%"]] - quant.obs[["5%"]]
+  upper.diff <- quant.obs[["95%"]] - quant.ref[["95%"]]
+  
+  plot <-
+    ggplot() +
+    geom_density(data = as_tibble(stat.dat), aes(x=value, color = "Empirical")) +
+    geom_density(data = as_tibble(ref.sim), aes(x=value, colour = "Reference")) +
+    labs(x = "ncp", title = "Empirical vs Reference Distribution",
+         color = "Distibution") +
+    theme_classic() 
+  
+  summary <- c(
+    if (sim.dist != "beta") sprintf("Sample Size: %d", n.t),
+    sprintf("Reference NCP: %.3f  \n", ncp.ref),
+    sprintf("Reference Exp: %.3f; Observed Exp: %.3f  \n", mean.ref, mean.obs),
+    sprintf("Reference Var: %.3f; Observed Var: %.3f  \n", var.ref, var.obs),
+    paste0("Reference Pr%: ", paste(sprintf("%s = %.3f", names(quant.ref), quant.ref), collapse = "; "), "  \n"),
+    paste0("Observed Pr%: ", paste(sprintf("%s = %.3f", names(quant.obs), quant.obs), collapse = "; "), "  \n"),
+    sprintf("Var(Obs) > Var(Ref): %s; Lower Diff = %.3f; Upper Diff = %.3f  \n", var.obs > var.ref, lower.diff, upper.diff)
+  )
+  
+  return(list("plot" = plot, "q.comp" = c(lower.diff, upper.diff), "summary" = summary))
+}
+
+#compareChi <- function()
+
 # -----
-
-#legendre.coef <- function(p.vals, which.basis = c(1,2,3,4,5,6)){
-#  
-#  theta.mat <- cbind(
-#    theta1 = colMeans(sqrt(3)*(2*p.vals - 1), na.rm = TRUE),
-#    theta2 = colMeans(sqrt(5)*(6*p.vals^2 - 6*p.vals + 1), na.rm = TRUE),
-#    theta3 = colMeans(sqrt(7)*(20*p.vals^3 - 30*p.vals^2 +
-#                                 12*p.vals - 1), na.rm = TRUE),
-#    theta4 = colMeans(3*(70*p.vals^4 - 140*p.vals^3 +
-#                           90*p.vals^2 - 20*p.vals + 1), na.rm = TRUE),
-#    theta5 = colMeans(sqrt(11)*(252*p.vals^5 - 630*p.vals^4 +
-#                                  560*p.vals^3 - 210*p.vals^2 +
-#                                  30*p.vals - 1), na.rm = TRUE),
-#    theta6 = colMeans(sqrt(13)*(924*p.vals^6 - 2772*p.vals^5 +
-#                                  3150*p.vals^4 - 1680*p.vals^3 +
-#                                  420*p.vals^2 - 42*p.vals + 1), na.rm = TRUE)
-#  )
-#  return(theta.mat[,which.basis])
-#}
-
-#neyman.null <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, 
-#                                          "norm", dist.args = list(sd = 1), 
-#                                          which.basis, chunk.neyman)
-
-
 
 zhang.AD <- function(data, use.zhang = TRUE){
   n <- length(data)
@@ -877,7 +915,8 @@ legendre.wrap2 <- function(
     which.basis = 1:4,
     chunk.neyman = 10, # compute 10 Neyman stats at a time
     t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
-    level = 0.95, quantile = 0.95)
+    level = 0.95, quantile = 0.95,
+    moment.match = TRUE)
 {
   
   # -----
@@ -915,12 +954,65 @@ legendre.wrap2 <- function(
   
   pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
   
-  plot <- diagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile, moment.match)
+  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
   
-  return(list("neyman" = neyman.obs, "plot" = plot))
+  return(list("neyman" = neyman.obs, "panel.list" = panel.list))
 }
 
-# =====
+legendre.wrap3 <- function(
+    n.neyman, n.legendre, n.t.list,
+    sim.dist = c("norm", "t", "lognorm", "gamma","beta"),
+    
+    dist.args = list(),
+    which.basis = 1:4,
+    chunk.neyman = 10, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
+    level = 0.95, quantile = 0.95)
+{
+  
+  # -----
+  # Robustness 
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1),
+    beta    = list(shape1 = 1, shape2 = 1)
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  # -----
+  
+  neyman.null <- tTest.legendre(n.neyman, n.legendre, n.t.list, "norm", 
+                                dist.args = list(sd = 1), which.basis, 
+                                chunk.neyman, t.p.out, ney.p.out)
+  
+  neyman.obs <- tTest.legendre(n.neyman, n.legendre, n.t.list, sim.dist, 
+                               dist.args, which.basis, chunk.neyman, 
+                               t.p.out, ney.p.out)
+  
+  pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
+  
+  panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
+  
+  return(list("neyman" = neyman.obs, "panel.list" = panel.list))
+}
+
+# ===== Simulate Neyman statistics for some specific MVN coefficients
 
 varianceNeyman <- function(n.neyman, mu, Sigma, which.basis){
   
@@ -931,14 +1023,14 @@ varianceNeyman <- function(n.neyman, mu, Sigma, which.basis){
   return(stat)
 }
 
-varianceNeyman.wrap <- function(n.neyman, mu, Sigma.grid, n.t.list) {
+varianceNeyman.wrap <- function(n.neyman, mu, Sigma.grid, n.t.list, sim.dist) {
   
   for (i in seq_along(Sigma.grid)) {
     
     Sigma <- Sigma.grid[[i]]
     
-    rownames(Sigma) <- paste0("V", 1:4)
-    colnames(Sigma) <- paste0("V", 1:4)
+    rownames(Sigma) <- paste0("V", 1:4) # assuming 4 basis
+    colnames(Sigma) <- paste0("V", 1:4) # assuming 4 basis
     
     cat("\n\n")
     cat(sprintf("## Covariance Configuration %d\n\n", i))
@@ -955,8 +1047,10 @@ varianceNeyman.wrap <- function(n.neyman, mu, Sigma.grid, n.t.list) {
     
     cat("\n\n")
     
-    vn <- varianceNeyman(n.neyman, mu[[i]], Sigma, 1:4)
-    cvn <- compareChi(4, vn[, "joint"], n.t.list[i], n.neyman)
+    vn <- varianceNeyman(n.neyman, mu[[i]], Sigma, 1:4) # assuming 4 basis
+    cvn <- compareChi2(4, vn[, "joint"], n.t.list[i], n.neyman, sim.dist) # assuming 4 basis
+    
+    cat(cvn$summary)
     
     cat("\n\n\\vspace{1cm}\n\n")
     print(cvn$plot)
@@ -964,6 +1058,51 @@ varianceNeyman.wrap <- function(n.neyman, mu, Sigma.grid, n.t.list) {
     cat("\n\n\\newpage\n\n")
   }
 }
+
+# =====
+
+basisPlot <- function(legendre.dat, n.t.list, n.legendre, which.basis){
+  
+  n <- length(n.t.list)
+  ncol <- 1
+  nrow <- n
+  
+  oldpar <- par(mfrow = c(nrow, ncol),
+                mar = c(5, 5, 5, 5))
+  
+  on.exit(par(oldpar))
+  
+  x <- seq(0, 1, 0.01)
+  
+  for (n.t in n.t.list) {
+    
+    polys <- map(c(0, which.basis), .f = function(basis) {
+      
+      p <- ddst:::ddst.polynomial.fun[[basis + 1]]
+      y <- sapply(x, p)
+      
+      if (basis == 0) {
+        coef <- 1
+      } else {
+        coef <- mean(
+          unname(legendre.dat$neyman[[as.character(n.t)]]$stat[, basis])
+        ) / sqrt(n.legendre)
+      }
+      
+      coef * y
+    })
+    
+    ys <- rowSums(do.call(cbind, polys))
+    
+    plot(x, ys, type = "l",
+         main = paste("n.t =", n.t),
+         xlab = "u",
+         ylab = "f(u)")
+    
+    abline(h = 1, lty = 2, col = "red")
+  }
+}
+
 
 # =====
 
@@ -982,6 +1121,124 @@ mle.est <- function(dat, df){
     trace = FALSE
   )
 }
+
+# =====
+
+#legendre.coef <- function(p.vals, which.basis = c(1,2,3,4,5,6)){
+#  
+#  theta.mat <- cbind(
+#    theta1 = colMeans(sqrt(3)*(2*p.vals - 1), na.rm = TRUE),
+#    theta2 = colMeans(sqrt(5)*(6*p.vals^2 - 6*p.vals + 1), na.rm = TRUE),
+#    theta3 = colMeans(sqrt(7)*(20*p.vals^3 - 30*p.vals^2 +
+#                                 12*p.vals - 1), na.rm = TRUE),
+#    theta4 = colMeans(3*(70*p.vals^4 - 140*p.vals^3 +
+#                           90*p.vals^2 - 20*p.vals + 1), na.rm = TRUE),
+#    theta5 = colMeans(sqrt(11)*(252*p.vals^5 - 630*p.vals^4 +
+#                                  560*p.vals^3 - 210*p.vals^2 +
+#                                  30*p.vals - 1), na.rm = TRUE),
+#    theta6 = colMeans(sqrt(13)*(924*p.vals^6 - 2772*p.vals^5 +
+#                                  3150*p.vals^4 - 1680*p.vals^3 +
+#                                  420*p.vals^2 - 42*p.vals + 1), na.rm = TRUE)
+#  )
+#  return(theta.mat[,which.basis])
+#}
+
+#neyman.null <- tTest.legendre.chunk.nlist(n.neyman, n.legendre, n.t.list, 
+#                                          "norm", dist.args = list(sd = 1), 
+#                                          which.basis, chunk.neyman)
+
+# =====
+
+
+# diagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null, 
+#                             n.t.list, sim.dist, dist.args, 
+#                             which.basis, level = 0.95, quantile = 0.95){ 
+#   n <- length(n.t.list)
+#   
+#   titlesMain <- switch(
+#     sim.dist,
+#     norm = sprintf("Normal(sd = %s)", dist.args$sd),
+#     t = sprintf("t(df = %s)", dist.args$df),
+#     lognorm = sprintf("LogNormal(meanLog = %s, sdLog = %s)", dist.args$meanlog, dist.args$sdlog),
+#     gamma = sprintf("Gamma(shape = %s, rate = %s)", dist.args$shape, dist.args$rate),
+#     beta = sprintf("Forcing Beta(shape1 = %s, shape2 = %s)", dist.args$shape1, dist.args$shape2)
+#   )
+#   
+#   ncp.null <- ncps.tibble(neyman.null, level)
+#   ncp.obs <- ncps.tibble(neyman.obs, level)
+#   
+#   plots <- list()
+#   
+#   for (i in 1:n){
+#     title <- ifelse(sim.dist == "beta",
+#                     sprintf("Raw t-test:"), 
+#                     sprintf("Raw t-test: (n = %s)", n.t.list[i]))
+#     plots[[i]] <- pianoPlot(pvalRaw[[i]], title)
+#   }
+#   for (i in 1:n){
+#     title <- sprintf("Neyman Smooth Test (b = %s)", toString(which.basis))
+#     plots[[n+i]] <- pianoPlot(neyman.obs[[i]][["p"]][,"joint"], title)
+#   }
+#   for (i in 1:n){
+#     compareList <- compareChi2(length(which.basis), observed = neyman.obs[[i]][["stat"]][,"joint"],
+#                               n.t = n.t.list[i], n.neyman = 2000, sim.dist)
+#     plots[[2*n+i]] <- compareList$plot
+#   }
+#   for (i in 1:n){
+#     ncp.threshold <- quantile(ncp.null[[i]]$upper, probs = quantile)
+#     plots[[3*n+i]] <- volcanoPlot(ncp.obs[[i]], target = ncp.threshold, orderFun = volcano)
+#   }
+#   
+#   grid::grid.newpage()
+#   grid::pushViewport(grid::viewport(y = 0.47, height = 0.94))
+#   grid::grid.draw(gridExtra::arrangeGrob(grobs = plots, nrow = 4, ncol = n))
+#   grid::popViewport()
+#   
+#   grid::grid.text(
+#     titlesMain,
+#     x = 0.5,
+#     y = 0.97,
+#     vjust = 0.5,
+#     gp = grid::gpar(fontsize = 15, fontface = 1)
+#   )
+#   
+#   cat("\n\n\\vspace{1cm}\n\n")
+#   cat(compareList$summary)
+#   
+# }
+
+# =====
+
+# chiLimit <- function(stat, df, level = 0.95) {
+# 	if (pchisq(stat, df) < 1-level) return(0)
+# 	uniroot(
+# 		function(l) pchisq(stat, df, ncp = l) - (1-level),
+# 		c(0, stat),
+# 		extendInt = "downX"
+# 	)$root
+# }
+# 
+# chiLimit.momentMatch <- function(stat.dist, df, level = 0.95){
+#   
+#   m <- mean(stat.dist); v <- var(stat.dist)
+#   c <- (m - sqrt(m^2 - df*v/2))/df; ncp <- m/c - df
+#   scaledStat.dist <- stat.dist/c # N_k ~ c*Chi2(ncp)
+#   # cat(sprintf("c = %.4f; ncp =  %.4f",c, ncp))
+#   
+#   uppers <- sapply(scaledStat.dist, function(stat){
+#     if (pchisq(stat, df, ncp) < 1-level) return(0)
+#     uniroot(
+#       function(l) pchisq(stat, df, ncp = l) - (1-level),
+#       c(0, stat^2),
+#       extendInt = "downX"
+#     )$root
+#   })
+#   
+#   return(tibble(scaledStat.dist, uppers))
+# } 
+
+# =====
+
 # pianos for the 3 non-central chi approaches
 
 

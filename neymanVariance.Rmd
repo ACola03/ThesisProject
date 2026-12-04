@@ -99,7 +99,7 @@ t2 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "t", list(df = 2),
 
 Sigma.grid <- list(cov(t2$`10`$stat[,1:4]), cov(t2$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(t2$`10`$stat[,1:4])), unname(colMeans(t2$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "t")
 ```
 
 \newpage
@@ -112,11 +112,11 @@ t5 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "t", list(df = 5),
 
 Sigma.grid <- list(cov(t5$`10`$stat[,1:4]), cov(t5$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(t5$`10`$stat[,1:4])), unname(colMeans(t5$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "t")
 ```
 
 \newpage
-**Gamma(rate = 1)**
+**Gamma(shape = 1)**
 
 ```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
 gamma1 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 1),
@@ -125,11 +125,11 @@ gamma1 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 1
 
 Sigma.grid <- list(cov(gamma1$`10`$stat[,1:4]), cov(gamma1$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(gamma1$`10`$stat[,1:4])), unname(colMeans(gamma1$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "gamma")
 ```
 
 \newpage
-**Gamma(rate = 4)**
+**Gamma(shape = 4)**
 
 ```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
 gamma4 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 4),
@@ -138,7 +138,7 @@ gamma4 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "gamma", list(shape = 4
 
 Sigma.grid <- list(cov(gamma4$`10`$stat[,1:4]), cov(gamma4$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(gamma4$`10`$stat[,1:4])), unname(colMeans(gamma4$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "gamma")
 ```
 
 \newpage
@@ -151,7 +151,7 @@ lognorm1 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "lognorm", list(sdlog
 
 Sigma.grid <- list(cov(lognorm1$`10`$stat[,1:4]), cov(lognorm1$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(lognorm1$`10`$stat[,1:4])), unname(colMeans(lognorm1$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "lognorm")
 ```
 
 \newpage
@@ -164,7 +164,7 @@ lognorm05 <- tTest.legendre(n.neyman, n.legendre, n.t.list, "lognorm", list(sdlo
 
 Sigma.grid <- list(cov(lognorm05$`10`$stat[,1:4]), cov(lognorm05$`100`$stat[,1:4]))
 mu.grid <- list(unname(colMeans(lognorm05$`10`$stat[,1:4])), unname(colMeans(lognorm05$`100`$stat[,1:4])))
-varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
+varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list, "lognorm")
 ```
 
 \newpage
@@ -172,7 +172,7 @@ varianceNeyman.wrap(n.neyman, mu.grid, Sigma.grid,n.t.list)
 ```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
 varianceNeyman.wrap(n.neyman, 
                     c(rep(list(rep(5, 4)), length(variance.mat))),
-                    variance.mat, rep(NA, length(variance.mat)))
+                    variance.mat, rep(NA, length(variance.mat)), "mvn")
 ```
 
 \newpage
@@ -180,7 +180,7 @@ varianceNeyman.wrap(n.neyman,
 ```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
 varianceNeyman.wrap(n.neyman, 
                     c(rep(list(rep(5, 4)), length(cor.grid))), 
-                    cor.grid, rep(NA, length(cor.grid)))
+                    cor.grid, rep(NA, length(cor.grid)), "mvn")
 ```
 
 \newpage
@@ -188,5 +188,5 @@ varianceNeyman.wrap(n.neyman,
 ```{r echo=FALSE, fig.height=5, fig.pos='H', fig.width=7, results='asis'}
 varianceNeyman.wrap(n.neyman, 
                     c(rep(list(rep(5, 4)), length(combined.grid))), 
-                    combined.grid, rep(NA, length(combined.grid)))
+                    combined.grid, rep(NA, length(combined.grid)), "mvn")
 ```

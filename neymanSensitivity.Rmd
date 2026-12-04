@@ -1,0 +1,81 @@
+---
+title: "neymanSensitivity"
+output:
+  pdf_document:
+    latex_engine: xelatex
+date: "2026-11-30"
+fontsize: 12pt
+---
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+source("legendre_Fun.R")
+n.neyman <- 2000; n.legendre <- 2000; n.t.list <- c(10)
+which.basis <- 1:4
+```
+
+A question: what sample size to set for that intermediate t-test piano
+
+- Since every single Neyman statistic requires a full piano plot of t-test p-values, it matters how many p-values are in each of these pianos.
+- Afterwards, it doesn't matter how many samples of Neyman statistics we take (as long as it is large) because we want to observe the Neyman distribution for that sample size (number of the p-values in the pianos)
+- Of course, as we increase the number of p-values in the t-test piano (not the final neyman piano), the Neyman statistic is going to increasingly look more different from what we assume under the null (a larger statistic), which is in turn going to impact the coverage in the volcanoPlot (the plot for the chiLimit function of the upperbound of the ncp for the observed neyman statistic).
+
+My response:
+
+- Well i think the purpose of the intermediate t-test pianoPlot is to show the distribution of t-test for the chosen sim.dist and n.t - therefore, i think that sample size should be the same sample size as that we use in the final Neyman piano plot, currently both set to \~2000
+
+Also, the choice of the specific basis functions we use, instead of the number of functions use, is more important. Like the Beta examples below,
+if the t-test p-values are following a linear trend, then all we really require is the first order term. Any polynomial without this term will do
+poorly, regardless of how many basis functions it uses.
+
+Additionally, i think i would interest prefer to modify the threshold on the volcano plot to the ncp under a beta(0.95,1), a distribution of approximate uniformity we define apriori. It would not change the p-values of the Neyman test, but instead give us an idea of how substantial our p-values deviate from uniformity by first defining a reasonable threshold on what we deem as uniform. I think this is a better repurposing of the volcanoPlot because what i initially had (using the upper bound of the null case) tells us almost no more information beyond the pianoPlot of the Neyman statistic. At least this way we can compare it to what we believe to be approximately uniform. We also have to be mindful if the noncentral chi2 approximation is reasonable for the beta(0.95,1) to construct the threshold on anyway. But based on the density plot in neymanSensitivity.pdf, they largely overlap, so i wouldn't be too concerned about that. At the same time, we also have to consider whether these upper bounds are conservative or not, depending on how the two densities compare. At least for the Beta cases I show, all approximations to the noncentral chi2 are acceptable. We should once again remind ourselves that even if the approximation is not valid, it is likely the case that the original data came from something clearly non-normal.
+
+\newpage
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.1_1 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1 = 1, shape2 = 1), 
+                      which.basis = which.basis, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.095_1 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=0.95,shape2=1), 
+                      which.basis = which.basis, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.090_1 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=0.90,shape2=1), 
+                      which.basis = 2:8, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.095_095 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=0.95,shape2=0.95), 
+                      which.basis = 1:4, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.090_090 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=0.90,shape2=0.90), 
+                      which.basis = 1:4, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.105_105 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=1.05,shape2=1.05), 
+                      which.basis = 1:4, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
+
+```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}
+beta.11_11 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
+                      sim.dist = "beta", dist.args = list(shape1=1.10,shape2=1.10), 
+                      which.basis = 1:4, chunk.neyman = 1000, 
+                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+```
