@@ -1,0 +1,254 @@
+---
+title: "Thesis Thoughts"
+author: "Adam Colafranceschi"
+date: "2026-12-15"
+output:
+  pdf_document:
+    latex_engine: xelatex
+fontsize: 12pt
+---
+
+This is a collection of ideas we have discussed.
+
+Unless specified, when performing analyses for various piano sizes, assume that the plots are ordered in terms of increasing piano size. Specifically, the first panel shows the output when the piano size is 100, whereas the last panel is when the size is 1000.
+
+The final section is very informal. I would've preferred to present it in a formal manner, but it is just a reflection on my initial approach to how the SlugPlots were being made for the non-centrality parameter.
+
+Functions available from *legendreNew_Fun.R* (will be renamed to Neyman_Fun.R ... in the middle of revisions). This file is knit from ThesisThoughts.Rmd. Both are uploaded to the repo.
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+library(ggplot2)
+library(patchwork)
+library(ggplotify)
+library(dplyr)
+library(purrr)
+library(checkPlotR)
+library(tibble)
+library(xtable)
+source("legendreNew_Fun.R")
+n.neyman <- 2000; n.legendre <- 2000; n.t.list <- c(10,100)
+```
+
+\newpage
+
+## Clarifying Thesis Goal:
+
+In the recent lab meeting, there was some confusion about this point written on Slide 8:
+
+*Identify cases where violated assumptions no longer produce a clear departure from uniformity.*
+
+The intent behind this point was to investigate cases where the distribution assumption of the t-test was violated and observe when the resulting p-values appeared uniform despite the violation. Specifically, it involves comparing the effect of small (10) and large (100) sample size and identifying when the Normal distribution assumption can be relaxed due to the Central Limit Theorem. For example, with a large sample size with $t_5$ data, the p-values appear uniform and the intervals achieve nominal coverage, shown later in the report (p.15). Instead, when the sample size is small, we achieve approximately nominal coverage with $t_{10}$ or $t_{15}$ data, for the chosen simulation settings. The purpose is to understand how large the sample needs to be for data generated from non-normal distributions. This relates back to earlier discussions where we discussed that [the goal is to evaluate tests that aren't well understood]{.underline}.
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman, n.legendre, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 10),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman, n.legendre, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 15),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+
+```
+
+\newpage
+
+## Effect of Piano Size:
+
+The coefficients of the Neyman statistic are computed using the complete set of t-test p-values, taking the sample mean of the Legendre polynomial across all of these values. However, one might wonder how the sensitivity of the test changes according to the number of p-values a single Neyman statistic is computed on. For the simulations below, 2000 Neyman statistics are calculated across pianos of size 100, 250, 500, and 1000, shown in order for a generating distribution of $t_5$. As expected, the sensitivity increases as the size of the initial piano grows.
+
+```{r, echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman = 2000, n.legendre = 100, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 5),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r, echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman = 2000, n.legendre = 250, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 5),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r, echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman = 2000, n.legendre = 500, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 5),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+
+```
+
+```{r, echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman = 2000, n.legendre = 1000, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 5),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+
+```
+
+\newpage
+
+## Pianos Appear Convincingly Flat:
+
+A significant component of this project focuses on quantifying how uniform a piano is, and distinguishing flat pianos from those which are convincingly flat. Additionally, visual inspection of these plots is vunerable to subjective bias when the pianos appear approximately uniform; different researchers may form opposing opinions whether the test is properly calibrated under the null. To eliminate this bias, we choose to quantify uniformity in terms of the Neyman Smoothness statistic. As discussed previously, the Neyman statistic is extremely sensitive to small deviations from uniformity, making it extremely useful in such analyses. The one downside, if considered as such, is that for a large enough sample size, it flags distributions like the Beta(0.95, 1) as non-uniform. Of course, the statistic is operating as expected, accurately distinguishing pianos that are convincingly flat from those that are truly uniform. A series of simulations below showcases how the statistic performs across different piano sizes (100, 250, 500, 1000) when the p-values of the t-test are Beta(0.95, 1) distributed. In each simulation, 2000 Neyman statistics are calculated.
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman = 2000, n.legendre = 100, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 0.95, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman = 2000, n.legendre = 250, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 0.95, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman = 2000, n.legendre = 500, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 0.95, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman = 2000, n.legendre = 1000, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 0.95, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+
+```
+
+\newpage
+
+## Revising the SlugPlot: 2-Sided Interval
+
+What was previously presented as the VolcanoPlot was a visualization of the upper bounds of the non-centrality parameter which placed the observed Neyman statistic at the 5th percentile. Additionally, this version of the plot did not show the point estimate of the parameter. Changes have now been made to appropriately construct the two-sided interval at the chosen significance level ($\alpha = 0.05$). The lower bound of this interval is calculated by finding the non-centrality parameter that places the observed Neyman statistic at the 97.5th percentile, for a known degrees of freedom being the number of basis functions used. Similarly, the upper bound repeats this process but focuses on the 2.5th percentile.
+
+It has been shown that the Neyman Smoothness test is sensitive to small departures for uniformity, likely becoming more clear as the piano size grows. Knowing this, one might decide to relax the conditions of the Neyman test by choosing an alternative benchmark for uniformity, such as the Beta(0.95, 1), for example. The revised SlugPlot includes this functionality, plotting the estimated non-centrality parameter for this alternative distribution as a teal horizontal line. With this addition, the manner in which the intervals are colored follows the following process, with an example shown below:
+
+1.  Grey: The interval contains the true non-centrality parameter value under the null.
+2.  Light Red: The interval misses the true non-centrality parameter value under the null but contains the chosen benchmark.
+3.  Dark Red: The interval misses both the true non-centrality parameter value under the null and that of the chosen benchmark.
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+t <- legendre.wrap(n.neyman, n.legendre, n.t.list, 
+                   sim.dist = "t", dist.args = list(df = 5),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+\newpage
+
+## Caterpillar Plots:
+
+During the lab meeting, a question was asked regarding the similarity between a Caterpillar Plot and SlugPlot. From the description provided by the AI Overview: *a Caterpillar plot shows point estimates (like effect sizes or model residuals) alongside their confidence intervals, ordered from lowest to highest so you can spot the overall shape and spread at a glance.* From this, it seems like the two objects serve the same purpose and may only differ in the manner in which the estimates and their respective intervals are sorted. From the $\texttt{slug}$ function, we see that the SlugPlot orders intervals as follows:
+
+\vspace{1cm}
+
+```{r eval=FALSE}
+function (tf) 
+{
+  numEst <- nrow(tf)
+  return(tf 
+         %>% arrange(est) 
+         %>% mutate(estQ = ((1:numEst) - 1/2)/numEst, 
+                    pos = estQ * (lower - median(lower)) +
+                      (1 - estQ) * (upper - median(upper))) 
+         %>% arrange(pos) 
+         %>% mutate(quantile = ((1:numEst) - 1/2)/numEst))
+}
+```
+
+\newpage
+
+Some Caterpillar Plot examples I've found online depict the plot as follows:
+
+\vspace{0.5cm}
+
+\
+![](mdImages/report/Catplot1.PNG){width="509"}
+
+[![](mdImages/report/caterpillar_plot.png){width="500"}](https://www.metafor-project.org/doku.php/plots:caterpillar_plot)
+
+\newpage
+
+## A Comparison of Slugs and Pianos:
+
+Most of the recent work has been focused on interpreting and improving the current iteration of the SlugPlot for the non-centrality parameter when conducting Neyman Smoothness tests. We initially called these VolcanoPlots since they weren't constructed in the same manner as the SlugPlot. The design choices for this visualization will be explain in a later section, however, we have discussed revising these plots so that they show two-sided intervals, rather than strictly focusing on some upper bound estimate.
+
+The core idea behind the SlugPlot is coverage, the proportion of the confidence intervals that contain the true value of the parameter of interest. Before conducting statistical tests, we choose $\alpha$, the probability of Type 1 Error (False Positive), to set a limit on how often the result of the test is incorrect under the null, in the long-run. A test is said to have nominal coverage if the empirical coverage equals, or is close to, $\alpha$. For two-sided intervals, we want to equally balance the proportion of times the intervals either miss low or high, where under the null, both should occur on average, approximately $(100\cdot\frac{\alpha}{2})\%$ of the time. Statistical tests, namely hypothesis tests, are conducted by observing whether a population parameter's null value is contained within the confidence interval; if the interval not contain this value, the decision is made to reject the null hypothesis. However, this practice is only statistically valid if the confidence intervals achieve nominal coverage. Therefore, evaluating whether a statistical procedure is valid is equivalent to evaluating whether the intervals have the desired behaviour.
+
+Despite its importance, the ability to measure coverage is only as effective as the method used to estimate or select the ground truth of the parameter. Without prior knowledge, one may choose to estimate it empirically, typically opting for a large sample size to increase precision. In our analyses, a null case simultaneously simulated alongside the chosen alternative to understand how the t-test behaves under this distribution. For consistency when estimating the non-centrality parameter, identical settings are used between the null and alternative case.
+
+Setting the SlugPlot aside, it can be misleading to summarize such experiments into a singular coverage statistic. For two-sided tests, one may naively decide to abstract the direction of coverage by failing to report the proportion of times the computed confidence intervals miss both low and high. For example, one may report the nominal 5% coverage, but the intervals may miss low only 1% of the time, indicating an upward bias of the estimate. Additionally, without utilizing SlugPlots to visualize the interior intervals that contain the true value of the parameter, another layer of abstraction may be introduced. Although a concrete example may be difficult to devise, one could imagine a situation where the ordered interior intervals are never centered around the ground truth and only cover it in their most-extreme regions. These examples highlight the motivating factors behind utilizing SlugPlots in place of reporting a coverage statistic. Despite being a powerful tool, one must recall that the coverage computed in the SlugPlot is only as accurate as the estimate of the true parameter. Overall, the primary source of difficulty with SlugPlots is this method of estimation.
+
+\newpage
+
+To illustrate the difficulty of estimating the non-centrality parameter, consider the example below. In this simulation, we construct a SlugPlot for the 2-sided intervals of the non-centrality parameter for p-values simulated from a Beta(0.95, 1) distribution. The horiztontal teal line around $\text{ncp} = 9$ is the estimated value of the parameter under this benchmark. Although the difference is slight, we observe that the intervals do not achieve nominal coverage. Contrasting this with the case where the p-values follow a Uniform distribution, and we notice that the coverage is nominal.
+
+\vspace{1cm}
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman, n.legendre, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 1, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+```{r echo=FALSE, fig.height=8, fig.width=8, message=FALSE, warning=FALSE}
+b <- legendre.wrap(n.neyman, n.legendre, n.t.list, 
+                   sim.dist = "beta", dist.args = list(shape1 = 0.95, shape2 = 1),
+                   which.basis = 1:4, chunk.neyman = 1000, 
+                   t.p.out = "left", ney.p.out = "left", 
+                   level = 0.95, quantile = 0.95, 
+                   show.slug = TRUE, silent = TRUE)
+```
+
+\vspace{1cm}
+
+With these arguments in place, it is reasonable to treat the PianoPlot as the primary object of the analysis. When analyzing this plot, it is crucial to investigate the shape across the entire domain, not focusing on the proportion occupying the extreme regions, as interior p-values must also appear flat. Assuming the PianoPlot is constructed with 40 equally-sized bins, the primary source of difficulty with the tool is the statistic chosen to measure how flat it is.
+
+\newpage
+
+## Informal General Thoughts:
+
+**Initial VolcanoPlot Approach:**
+
+- I realized that doing an upper bound on the ncp may not be the object/direction we want because it says that something can always be central and gives an upper bound on the non-centrality. In practice, would it not be better to flip the direction of the question since we are more interested in 'how central' it is instead so we should be calculating the lower bound. I say this because if we agreed that no interval can miss low because the upper bound cannot be less than 0, then in the current one-sided upper bound approach we can also never miss above if the true value is 0, since all intervals extend to 0. What would likely be the best choice is to either flip the direction of the one-sided interval or use the two-sided interval and quantify that 2.5% of intervals must be degenerate under the null rather than expecting 95% nominal coverage. If we chose to do one-sided intervals on the upper bound of the ncp, we are never going to miss low, assuming that the true ncp is 0, or close to this value. So, a two-sided 95% interval is just making the interval wider on the upper end. However, I believe this has some gains, as discussed in the next point.
+
+- And lets just remind ourselves what the volcanoPlots were doing: they were comparing upper bounds of the observed statistics to the 95th percentile of the upper bound under the null. Now, in retrospect, this isn't the most informative diagnostic because it focuses on asking 'in the most extreme case, how non-central am I?' and comparing it to a baseline upper bound estimate - this isn't the worst thing in the world, but it always assumes the central-chi square is a possible plausible explanation, since the intervals would always extend to 0. Conceptually, it makes sense to focus on 'how non-central am I?' but this should be done by also placing a lower bound as well. I say this because especially if we are under the null, it doesn't make sense to have our intervals extend to infinity (if we did one-sided lower bound intervals) because we aren't confident that we are actually central because our intervals say large non-centrality is plausible, further highlighting why two-sided intervals matter here (plus they look better in the plot). So, lets rework the VolcanoPlot I made back into its original purpose of the SlugPlot to focus on actual confidence intervals instead of just visualizing upper bounds.
+
+**Negative NCP:**
+
+- I haven't thought this through fully, however I am still skeptical of this approach. We had discussed that as long as the estimate for the parameter was unbiased, we could allow negative estimates for the ncp. This would be done by solving: E[X] = df + ncp, and of course arranging for ncp. However, if we were to do this for a single point estimate, the expectation would be the value of the observed statistic. Additionally, I don't see how the confidence intervals would be constructed in the negative case since the current approach wouldn't apply here. As a reminder, the current approach involves solving for the ncp, at the known df, that places the observed Neyman statistic at the 2.5th and 97.5 percentile.
