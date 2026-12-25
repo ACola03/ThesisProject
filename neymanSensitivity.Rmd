@@ -35,7 +35,7 @@ Additionally, i think i would interest prefer to modify the threshold on the vol
 beta.1_1 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, 
                       sim.dist = "beta", dist.args = list(shape1 = 1, shape2 = 1), 
                       which.basis = which.basis, chunk.neyman = 1000, 
-                      t.p.out = "left", ney.p.out = "left", moment.match = FALSE)
+                      t.p.out = "left", ney.p.out = "left", moment.match = TRUE)
 ```
 
 ```{r echo=FALSE, fig.height=7, fig.pos='t', fig.width=6, message=FALSE, warning=FALSE, results='asis'}

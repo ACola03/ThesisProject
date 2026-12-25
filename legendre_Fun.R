@@ -280,9 +280,12 @@ buildDiagnosticPanel <- function(pvalRaw, neyman.obs, neyman.null,
   return(list("plots" = plots, "summary" = compareList$summary))
 }
 
-drawDiagnosticPanel <- function(panel.list, n.t.list, sim.dist, dist.args){
+drawDiagnosticPanel <- function(panel.list, n.t.list, sim.dist, 
+                                dist.args, show.slug = TRUE, silent = FALSE){
   
   n <- length(n.t.list)
+  nrow <- if(show.slug) 4 else 2
+  grobs <- if(show.slug) panel.list$plots else panel.list$plots[1:(2*n)]
   
   titlesMain <- switch(
     sim.dist,
@@ -295,7 +298,8 @@ drawDiagnosticPanel <- function(panel.list, n.t.list, sim.dist, dist.args){
   
   grid::grid.newpage()
   grid::pushViewport(grid::viewport(y = 0.47, height = 0.94))
-  grid::grid.draw(gridExtra::arrangeGrob(grobs = panel.list$plots, nrow = 4, ncol = n))
+  grid::grid.draw(gridExtra::arrangeGrob(grobs = grobs, nrow = nrow, ncol = n))
+  #grid::grid.draw(gridExtra::arrangeGrob(grobs = panel.list$plots, nrow = 4, ncol = n))
   grid::popViewport()
   
   grid::grid.text(
@@ -306,8 +310,10 @@ drawDiagnosticPanel <- function(panel.list, n.t.list, sim.dist, dist.args){
     gp = grid::gpar(fontsize = 15, fontface = 1)
   )
   
-  cat("\n\n\\vspace{1cm}\n\n")
-  cat(panel.list$summary)
+  if(!silent){
+    cat("\n\n\\vspace{1cm}\n\n")
+    cat(panel.list$summary)
+  }
   
 }
 
@@ -439,15 +445,24 @@ legendre.compare <- function(
 chiLimit <- function(stat.dist, df, level = 0.95, moment.match = TRUE){
   if (moment.match){
     m <- mean(stat.dist); v <- var(stat.dist)
-    c <- (m - sqrt(m^2 - df*v/2))/df; ncp <- m/c - df
+    
+    if((m^2 - df*v/2) < 0) { # idk what to do here ... use MLE in case of failure?
+      cat("WARNING: Negative Discriminant\n")
+      ncp <- 0; c <- m/df
+    } else{
+      c <- (m - sqrt(m^2 - df*v/2))/df; ncp <- m/c - df
+    }
+    
   } else{
     c <- 1; ncp <- 0
     }
   
+  #cat(sprintf("discrim = %.3f\n", m^2 - df*v/2))
+  #cat(sprintf("m = %.3f; v = %.3f; ncp = %.3f; c = %.3f\n", m, v, ncp, c))
   scaledStat.dist <- stat.dist/c # N_k ~ c*Chi2(ncp)  
   
   uppers <- sapply(scaledStat.dist, function(stat){
-    if (pchisq(stat, df, ncp) < 1-level) return(0)
+    if (pchisq(stat, df, ncp) < 1-level) return(ncp)
     uniroot(
       function(l) pchisq(stat, df, ncp = l) - (1-level),
       c(0, stat^2),
@@ -548,7 +563,7 @@ neyman.null <- function(
   
   
   # Check basic requirements
-  if (any(n.legendre < 1) ||  n.neyman < 1 || chunk.neyman < 2)
+  if (any(n.legendre.list < 1) ||  n.neyman < 1 || chunk.neyman < 2)
     stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
   
   if (n.neyman %% chunk.neyman == 1)
@@ -655,7 +670,7 @@ compareChi2 <- function(df, observed, n.t, n.neyman, sim.dist, silent = FALSE){ 
     ggplot() +
     geom_density(data = as_tibble(stat.dat), aes(x=value, color = "Empirical")) +
     geom_density(data = as_tibble(ref.sim), aes(x=value, colour = "Reference")) +
-    labs(x = "ncp", title = "Empirical vs Reference Distribution",
+    labs(x = "Neyman", title = "Empirical vs Reference Distribution",
          color = "Distibution") +
     theme_classic() 
   
@@ -876,6 +891,7 @@ tTest.pvalRaw <- function(
   if (sim.dist == "t" && dist.args$df <= 1)
     stop("Student-t df must exceed 1 for a finite population mean.")
   
+  names(n.t.list) <- unique(n.t.list)
   t.data.all <- map(n.t.list, .f = function(n.t){
     
     if(sim.dist == "beta"){
@@ -916,7 +932,7 @@ legendre.wrap2 <- function(
     chunk.neyman = 10, # compute 10 Neyman stats at a time
     t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
     level = 0.95, quantile = 0.95,
-    moment.match = TRUE)
+    moment.match = TRUE, show.slug = TRUE, silent = FALSE)
 {
   
   # -----
@@ -955,59 +971,7 @@ legendre.wrap2 <- function(
   pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
   
   panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile, moment.match)
-  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
-  
-  return(list("neyman" = neyman.obs, "panel.list" = panel.list))
-}
-
-legendre.wrap3 <- function(
-    n.neyman, n.legendre, n.t.list,
-    sim.dist = c("norm", "t", "lognorm", "gamma","beta"),
-    
-    dist.args = list(),
-    which.basis = 1:4,
-    chunk.neyman = 10, # compute 10 Neyman stats at a time
-    t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
-    level = 0.95, quantile = 0.95)
-{
-  
-  # -----
-  # Robustness 
-  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
-  
-  default.args <- switch(
-    sim.dist,
-    norm    = list(sd = 1),
-    t       = list(df = 3),
-    lognorm = list(meanlog = 0, sdlog = 1),
-    gamma   = list(shape = 2, rate = 1),
-    beta    = list(shape1 = 1, shape2 = 1)
-  )
-  
-  dist.args <- utils::modifyList(default.args, dist.args)
-  
-  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
-    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
-  
-  if (n.neyman %% chunk.neyman == 1)
-    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
-  
-  if (sim.dist == "t" && dist.args$df <= 1)
-    stop("Student-t df must exceed 1 for a finite population mean.")
-  # -----
-  
-  neyman.null <- tTest.legendre(n.neyman, n.legendre, n.t.list, "norm", 
-                                dist.args = list(sd = 1), which.basis, 
-                                chunk.neyman, t.p.out, ney.p.out)
-  
-  neyman.obs <- tTest.legendre(n.neyman, n.legendre, n.t.list, sim.dist, 
-                               dist.args, which.basis, chunk.neyman, 
-                               t.p.out, ney.p.out)
-  
-  pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
-  
-  panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
-  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
+  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args, show.slug, silent)
   
   return(list("neyman" = neyman.obs, "panel.list" = panel.list))
 }
@@ -1121,6 +1085,81 @@ mle.est <- function(dat, df){
     trace = FALSE
   )
 }
+
+nullSims.ncp <- function(
+    reps, n.neyman, n.legendre, n.t.list = 10,
+    which.basis = 1:4,
+    chunk.neyman = 1000, # compute 10 Neyman stats at a time
+    t.p.out = c("two", "left"), ney.p.out = c("two", "left"))
+{
+  
+  mles <- 
+    replicate(reps, {
+      neyman.null <- tTest.legendre(n.neyman, n.legendre, n.t.list, "beta", 
+                                    dist.args = list(shape1 = 1, shape2 = 1), which.basis, 
+                                    chunk.neyman, t.p.out, ney.p.out)
+      
+      stat.dist <- neyman.null[[1]]$stat[,"joint"] # since it maps over n.t.list
+      ncp.mle <- coef(mle.est(stat.dist, length(which.basis)))[["ncp"]]
+    }
+    )
+  
+  return(mles)
+}
+
+# ===== Revision: dual truths
+
+legendre.wrap3 <- function( # WHY???
+  n.neyman, n.legendre, n.t.list,
+  sim.dist = c("norm", "t", "lognorm", "gamma","beta"),
+  dist.args = list(),
+  which.basis = 1:4,
+  chunk.neyman = 10, # compute 10 Neyman stats at a time
+  t.p.out = c("two", "left"), ney.p.out = c("two", "left"),
+  level = 0.95, quantile = 0.95)
+{
+  
+  # -----
+  # Robustness 
+  sim.dist <- match.arg(sim.dist); t.p.out <- match.arg(t.p.out); ney.p.out <- match.arg(ney.p.out)
+  
+  default.args <- switch(
+    sim.dist,
+    norm    = list(sd = 1),
+    t       = list(df = 3),
+    lognorm = list(meanlog = 0, sdlog = 1),
+    gamma   = list(shape = 2, rate = 1),
+    beta    = list(shape1 = 1, shape2 = 1)
+  )
+  
+  dist.args <- utils::modifyList(default.args, dist.args)
+  
+  if (any(n.t.list < 2) || n.legendre < 1 || n.neyman < 1 || chunk.neyman < 2)
+    stop("Sample sizes and chunk.neyman must be positive, with n.t >= 2 and chunk.neyman >= 2.")
+  
+  if (n.neyman %% chunk.neyman == 1)
+    stop("`colMeans()` requies multiple dimensions; check division of n.neyman by chunk.neyman ")
+  
+  if (sim.dist == "t" && dist.args$df <= 1)
+    stop("Student-t df must exceed 1 for a finite population mean.")
+  # -----
+  
+  neyman.null <- tTest.legendre(n.neyman, n.legendre, n.t.list, "norm", 
+                                dist.args = list(sd = 1), which.basis, 
+                                chunk.neyman, t.p.out, ney.p.out)
+  
+  neyman.obs <- tTest.legendre(n.neyman, n.legendre, n.t.list, sim.dist, 
+                               dist.args, which.basis, chunk.neyman, 
+                               t.p.out, ney.p.out)
+  
+  pvalRaw <- tTest.pvalRaw(n.legendre, n.t.list, sim.dist, dist.args, t.p.out) 
+  
+  panel.list <- buildDiagnosticPanel(pvalRaw, neyman.obs, neyman.null, n.t.list, sim.dist, dist.args, which.basis, level, quantile)
+  drawDiagnosticPanel(panel.list, n.t.list, sim.dist, dist.args)
+  
+  return(list("neyman" = neyman.obs, "panel.list" = panel.list))
+}
+
 
 # =====
 
