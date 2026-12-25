@@ -1,0 +1,707 @@
+---
+title: "Neyman Smoothness Tests"
+subtitle: "TheoBio Lab Meeting"
+author: "Adam Colafranceschi"
+date: "December 10, 2026"
+output: 
+  beamer_presentation:
+    theme: "CambridgeUS"
+    colortheme: "beaver"
+    fonttheme: "default"
+---
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+library(ggplot2)
+library(patchwork)
+library(ggplotify)
+library(dplyr)
+library(purrr)
+library(checkPlotR)
+library(tibble)
+library(xtable)
+source("legendre_Fun.R")
+source("labMeetingDec10_Fun.R")
+
+n.neyman <- 2000; n.legendre <- 2000; n.t.list <- c(10,100)
+```
+
+## Outline
+
+\begin{itemize}
+  \item Probability Integral Transform (PIT)
+  
+  \item Diagnostic Plots:
+  \begin{itemize}
+    \item{PianoPlots}
+    \item{SlugPlots}
+  \end{itemize}
+  
+  \item t-test Diagnostics
+  
+  \item Assessing Uniformity: Neyman Smoothness Tests
+\end{itemize}
+  
+
+<!-- SLIDE BREAK -->
+
+## Probability Integral Transform (PIT)
+
+\small
+
+Assessing Statistical Validity:
+
+\begin{itemize}
+    \item If we are sampling from the null distribution, then PIT tells us that the p-values will be uniformly distributed in [0,1].
+    \item Alternatively, we can measure the proportion of confidence intervals that contain the true parameter value. 
+    \item If the test is not well-calibrated for the null, then any statement about the test is unreliable.
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{Takeaway:} Under the null hypothesis, we want our p-values to look like they are generated from a Unif(0,1).
+
+<!-- SLIDE BREAK -->
+
+## Visual Diagnostics: PianoPlots
+
+\begin{itemize}
+  \item A histogram of p-values collected after conducting some statistical test.
+  \item If assumptions are satisfied and the test is statistically valid, the histogram should appear uniform.
+\end{itemize}
+
+\textbf{Note:} Visual uniformity can be subjective and is affected by the bin size. Instead of using our own judgment, we require statistics that assess the validity of the piano plots.
+
+<!-- SLIDE BREAK -->
+
+## Visual Diagnostics: PianoPlots
+
+```{r echo=FALSE, fig.height=3.6, fig.width=8.5, out.width="\\linewidth", fig.align="center", message=FALSE}
+norm.deviates <- rnorm(1e4, 5, 1)
+mu5.p <- pnorm(norm.deviates, 5, 1) 
+mu6.p <- pnorm(norm.deviates, 5.25, 1)
+mu4.p <- pnorm(norm.deviates, 4.75, 1)
+pit.df <- data.frame(case = c(rep("N(5,1)",1e4), rep("N(5.25,1)",1e4), rep("N(4.75,1)",1e4)),
+                     p = c(mu5.p, mu6.p, mu4.p)) |>
+  mutate(case = as.factor(case))
+
+ggplot(data = pit.df) + 
+  geom_histogram(aes(p), breaks = seq(0,1,length.out = 41)) +
+  geom_hline(yintercept = 1e4/40, linetype = "dashed", color = "red") +
+  facet_wrap(~case) +
+  theme_minimal() +
+  theme(strip.text = element_text(size = 12),
+         plot.subtitle = element_text(face = "bold")) +
+  labs(title   = "P-Value Distribution Under Various Nulls",
+       subtitle = "Draws from N(5,1)")
+```
+
+<!-- SLIDE BREAK -->
+
+## Visual Diagnostics: SlugPlots
+
+\begin{itemize}
+  \item Visual tool that considers the coverage of confidence intervals.
+  \item The true value of the parameter is shown as a horizontal blue line.
+  \item Intervals are colored red if they do not contain this value.
+  \item Depending on the direction and significance level ($\alpha$) of your test, on average, you expect to see $\alpha$ or $\frac{\alpha}{2}$ of your intervals miss the true parameter value.
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Visual Diagnostics: SlugPlots
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, warning=FALSE, out.width="\\linewidth"}
+l <- slugExample(1000, 100, 5)
+
+p1 <- rangePlot(l, target = 4.75, targNum = 500, title = "")
+p2 <- rangePlot(l, target = 5, targNum = 500, title = "")
+p3 <- rangePlot(l, target = 5.25, targNum = 500, title = "")
+
+(p1 + p2 + p3) + 
+  plot_annotation(
+    title = "SlugPlots Across Null Hypotheses",
+    subtitle = "Simulated N(5,1): n = 100, 1000 reps",
+    theme = theme(plot.subtitle = element_text(face = "bold"))
+    )
+```
+
+<!-- SLIDE BREAK -->
+
+## Thesis Goals
+
+\small
+\begin{itemize}
+  \item Further develop and apply the discussed methods to evaluate statistical tests, primarily when their assumptions are not satisfied.
+  \item Identify cases where violated assumptions no longer produce a clear departure from uniformity. 
+  \item Adopt a statistic to quantify the uniformity of the PianoPlot to eliminate subjective visual interpretations of whether a histogram is flat.
+  \item Develop a pipeline that allows for application to real data and published results.
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## The t-test
+
+\small
+\begin{itemize}
+  \item The primary assumption we violate is the distribution of the data which $\bar{x}$ is calculated on; the test assumes the data is Normal.
+  \item For non-Normal data, if the sample is large enough, the distribution of $\bar{x}$ becomes increasingly Normal, from the Central Limit Theorem (CLT).
+  \item In these one-sample simulations, we will vary the distribution and sample size. 
+  \item The test statistic for the t-test is calculated as:
+\end{itemize}
+
+$$\frac{\bar{x} - \mu}{s/ \sqrt{n}} \sim t_{n-1}$$
+
+<!-- SLIDE BREAK -->
+
+## Important Simulation Parameters
+
+\footnotesize
+\begin{itemize}
+  \item \textbf{Data-generating distributions (sim.dist):} $t$, Gamma, Log-normal
+  \item \textbf{Sample sizes (n.t.list):} Small ($10$) and large ($100$)
+  \item \textbf{t Replicates (n.legendre):} Number of $t$-test statistics computed (2000)
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+
+## t-test: $\text{X} \sim t_{3}$
+
+```{r echo=FALSE, fig.height=3.6, fig.width=8.5, out.width="\\linewidth", fig.align="center", message=FALSE}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "t", dist.args = list(df = 3),
+              t.p.out = "left")
+```
+
+
+<!-- SLIDE BREAK -->
+
+````{=html}
+<!--
+## t-test: $\text{X} \sim t_{5}$
+
+```{r echo=FALSE, fig.height=3.6, fig.width=8.5, out.width="\\linewidth", fig.align="center", message=FALSE}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "t", dist.args = list(df = 5),
+              t.p.out = "left")
+```
+-->
+````
+
+<!-- SLIDE BREAK -->
+
+## t-test: $\text{X} \sim \text{Gamma}(\alpha = 1)$
+
+```{r echo=FALSE, fig.height=3.6, fig.width=8.5, out.width="\\linewidth", fig.align="center", message=FALSE}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "gamma", dist.args = list(shape = 1, rate = 1),
+              t.p.out = "left")
+```
+
+<!-- SLIDE BREAK -->
+
+````{=html}
+<!--
+## t-test: $\text{X} \sim \text{Gamma}(\alpha = 25, \beta = 1)$
+
+```{r echo=FALSE, fig.height=3.6, fig.width=8.5, out.width="\\linewidth", fig.align="center", message=FALSE}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "gamma", dist.args = list(shape = 25, rate = 1),
+              t.p.out = "left")
+```
+
+
+<!-- SLIDE BREAK -->
+````
+
+## t-test: $\text{X} \sim \text{Lognormal}(\text{sdLog} = 1)$
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, out.width="\\linewidth"}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "lognorm", dist.args = list(meanlog = 0, sdlog = 1),
+              t.p.out = "left")
+```
+
+<!-- SLIDE BREAK -->
+
+````{=html}
+<!--
+## t-test: $\text{X} \sim \text{Lognormal}(\text{meanLog} = 0, \text{sdLog} = 0.1)$
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, out.width="\\linewidth"}
+pvalRaw.wrap(n.legendre = 10000, n.t.list = c(10, 100), 
+              sim.dist = "lognorm", dist.args = list(meanlog = 0, sdlog = 0.10),
+              t.p.out = "left")
+```
+-->
+````
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\footnotesize
+The main idea:
+\begin{itemize}
+  \item We want to fit some flexible function $f(x)$ that can represent the distribution of the p-values.
+  \item The input to this function are the p-values; its domain is $x \in [0,1]$
+  \item Under the null, this function behaves like $f(x) = 1$, a Uniform distribution.
+  \item By expressing this function as an expansion of $m$ polynomials, we can control the contribution of each polynomial by its respective coefficient, $\theta_k$.
+  \item Setting $\theta_k = 0$ for $(k = 1, \ldots, m)$ results in $f(x)=1$.
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\small
+\textbf{First Four Basis Functions:}
+\begin{enumerate}
+  \item{$\phi_1(x) = \sqrt{3}(2x-1)$}
+  \item{$\phi_2(x) = \sqrt{5}(6x^2-6x+1)$}
+  \item{$\phi_3(x) = \sqrt{7}(20x^3-30x^2+12x-1)$}
+  \item{$\phi_4(x) = 3(70x^4-140x^3+90x^2-20x+1)$}
+  \item{$\phi_0(x) = 1$}
+\end{enumerate}
+
+\vspace{0.5cm}
+In our analysis, we decide to use the first four non-constant basis functions. 
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\small
+\begin{itemize}
+  \item \textbf{Basis Expansion}
+  \begin{enumerate}[i.]
+    \item $f(x) = 1 + \sum_{k=1}^{m} \theta_k \ \phi_k(x)$
+    \item $H_0: \theta_1 = \theta_2 = \ldots = 0$
+  \end{enumerate}
+
+  \item \textbf{Orthonormal Basis Function}
+  \begin{enumerate}[i.]
+    \item $\int_0^1 \phi_i(x) \phi_j(x) dx = \begin{cases} 1 & \text{if } i=j \\ 0 & \text{if } i \ne j \end{cases}$
+  \end{enumerate}
+
+  \item \textbf{Mean of Non-Constant Basis Function ($k\ge1$)}
+  \begin{enumerate}[i.]
+    \item By orthogonality: $\int_0^1 \phi_k(x) dx = 0$
+    \item So: $\mathbb{E}[\phi_k(X)] = \int_0^1 (1)\phi_k(x) dx = 0; \ \ \text{if } X \sim U(0,1)$
+  \end{enumerate}
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\footnotesize
+\textbf{Estimator for $\theta$:}
+\vspace{-0.5em}
+\begin{align*}
+  & f(x) = 1 + \sum_{k=1}^m \theta_k \phi_k(x) \\
+  & f(x)\phi_j(x) = \phi_j(x) + \sum_{k=1}^m \theta_k \phi_k(x)\phi_j(x) \\
+  & \int_0^1 f(x)\phi_j(x)\,dx = \int_0^1 \phi_j(x)\,dx + \sum_{k=1}^m \int_0^1 \theta_k \phi_k(x)\phi_j(x)\,dx \\
+  & \int_0^1 f(x)\phi_j(x)\,dx = \theta_j \\[4pt]
+  & \text{For } X \sim f,\quad \mathbb{E}[\phi_j(X)] = \theta_j
+\end{align*}
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\footnotesize
+\textbf{Estimator for $\theta_j$:}
+\vspace{-0.4em}
+\begin{itemize}
+  \item Knowing that for $X \sim f$, $\mathbb{E}[\phi_j(X)] = \theta_j$
+  \item A natural estimator is the sample mean:
+    $$\hat{\theta}_j = \frac{1}{n}\sum_{i=1}^n \phi_j(P_i), \quad P_i \overset{\text{iid}}{\sim} U(0,1)$$
+  \item As the sample size grows:
+    $$\hat{\theta}_j \xrightarrow{p} \mathbb{E}[\phi_j(P)] = \theta_j$$
+  \item Under uniformity:
+    $$\theta_1 = \theta_2 = \dots = 0$$
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\footnotesize
+\textbf{Variance of $\hat{\theta}_j$ (a sample mean):}
+\vspace{-0.3em}
+\begin{align*}
+  & \operatorname{Var}(\hat{\theta}_j) = \operatorname{Var}\!\left(\frac{1}{n}\sum_{i=1}^n \phi_j(P_i)\right) \\
+  & \hphantom{\operatorname{Var}(\hat{\theta}_j)} = \frac{1}{n^2}\sum_{i=1}^n \operatorname{Var}(\phi_j(P_i)) + 0 \\
+  & \hphantom{\operatorname{Var}(\hat{\theta}_j)} = \frac{n}{n^2}\operatorname{Var}(\phi_j(P)) \\
+  & \hphantom{\operatorname{Var}(\hat{\theta}_j)} = \frac{1}{n}\operatorname{Var}(\phi_j(P)) \\
+  & \hphantom{\operatorname{Var}(\hat{\theta}_j)} = \frac{1}{n}\Big(\mathbb{E}[\phi_j(P)^2] - \mathbb{E}[\phi_j(P)]^2\Big) \\
+  & \hphantom{\operatorname{Var}(\hat{\theta}_j)} = \frac{1}{n}
+\end{align*}
+
+<!-- SLIDE BREAK -->
+
+## Legendre Polynomials: Background
+
+\footnotesize
+\textbf{Distribution of $\hat{\theta}_j$ (a sample mean):}
+\vspace{-0.3em}
+\begin{itemize}
+  \item Under $H_0$ (uniformity), by the CLT:
+    $\hat{\theta}_j \overset{\text{d}}{\approx} N\!\left(0, \tfrac{1}{n}\right)$
+  \item Equivalently (standardizing):
+    $\sqrt{n}\,\hat{\theta}_j \overset{\text{d}}{\approx} N(0, 1)$
+  \item Across $m$ basis functions:
+    $\sqrt{n}\,\boldsymbol{\hat{\theta}} \overset{\text{d}}{\approx} N_m(0, I_m)$
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Neyman Smoothness Test
+
+\footnotesize
+\textbf{A $\chi^2$ Approximation:}
+\begin{itemize}
+  \item The sum of m iid squared Standard Normal RV $\sim \chi^2_m$
+  \item $N_m = \sum_{k=1}^m(\sqrt{n} \ \hat \theta_k)^2 = n \sum_{k=1}^m \hat{\theta}^2_k$
+  \item Where $m$ is the number of non-constant basis functions
+\end{itemize}
+
+\vspace{0.5cm}
+Since we are using the first four non-constant basis functions, the null distribution of the Neyman Smoothness statistic ($N_m$) follows a $\chi^2_4$ distribution.
+
+<!-- SLIDE BREAK -->
+
+## An Additional Parameter
+
+\footnotesize
+\begin{itemize}
+  \item Data-generating distributions (sim.dist): $t$, Gamma, Log-normal
+  \item Sample sizes (n.t.list): Small ($10$) and large ($100$)
+  \item t Replicates (n.legendre): Number of $t$-test statistics computed (2000)
+  \item \textbf{Neyman Replicates (n.neyman):}
+    \begin{itemize}
+      \item One $N_m$ requires a PianoPlot of n.legendre t-test p-values.
+      \item For a PianoPlot of $N_m$ p-values, we repeat this n.neyman times.
+    \end{itemize}
+\end{itemize}
+
+
+<!-- SLIDE BREAK -->
+
+## Null Simulation
+
+```{r eval=FALSE, include=FALSE}
+null <- neyman.null(2000, 2000, which.basis = 1:4, t.p.out = "left", ney.p.out = "left")
+xtable(head(as_tibble(null$`2000`$stat),5))
+
+#hist(null$`2000`$stat[,"joint"])
+#hist(null$`2000`$p)
+```
+
+\footnotesize
+
+In this null simulation:
+\begin{itemize}
+  \item I force the t-test p-values to be $U(0,1)$
+  \item Each t-test PianoPlot consists of 2000 p-values
+  \item I calculate 2000 rows in the table below
+  \item $\theta_{x} \sim N(0,1)$ and joint $ \sim \chi^2_4$
+  \item Finally, I calculate p-values of joint under the null.
+\end{itemize}
+
+\vspace{0.5cm}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{ccccc}
+  \hline
+ theta1 & theta2 & theta3 & theta4 & joint \\ 
+  \hline
+  -0.15 & -0.91 & -1.00 & -0.43 & 2.03 \\ 
+  0.05 & 1.35 & -0.81 & 0.50 & 2.72 \\ 
+  -1.83 & 1.43 & -1.30 & 0.82 & 7.74 \\ 
+  0.39 & -0.48 & 0.46 & 0.25 & 0.66 \\ 
+  0.46 & -0.58 & 0.18 & -1.95 & 4.40 \\ 
+   \hline
+\end{tabular}
+\end{table}
+
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.99)
+
+```{r echo=FALSE, fig.align="center", fig.height=4.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.52\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.99), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = FALSE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.98)
+
+```{r echo=FALSE, fig.align="center", fig.height=4.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.52\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.98), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = FALSE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.97)
+
+```{r echo=FALSE, fig.align="center", fig.height=4.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.52\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.97), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = FALSE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{3}$
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, warning=FALSE, out.width="\\linewidth"}
+set.seed(1)
+df3 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 3), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = FALSE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{4}$
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, warning=FALSE, out.width="\\linewidth"}
+set.seed(1)
+df4 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 4), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = FALSE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{5}$
+
+```{r echo=FALSE, fig.align="center", fig.height=3.6, fig.width=8.5, message=FALSE, warning=FALSE, out.width="\\linewidth"}
+set.seed(1)
+df5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 5), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = FALSE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Incorporating SlugPlots: Non-Central $\chi^2$
+
+\footnotesize
+\begin{itemize}
+  \item We must choose a distribution parameter to construct intervals around while being mindful of the distribution $N_m$ follows under the alternative.
+  \vspace{0.1cm}
+  \item The choice of the $\chi^2$ and its degrees of freedom (df) assumes that the expected value of our basis coefficients ($\theta_k$) is 0. 
+  \vspace{0.1cm}
+  \item However, when the p-values are non-uniform, the statistic shifts to a non-central $\chi^2$ distribution, parameterized by the non-centrality parameter ($\lambda$) and df.
+  \vspace{0.1cm}
+  \item In my work, I currently use the non-central $\chi^2$ approach, creating SlugPlots on the ncp. This relies on an identity covariance matrix. 
+\end{itemize}
+
+
+<!-- SLIDE BREAK -->
+
+## Incorporating SlugPlots: Non-Central $\chi^2$
+
+\small
+\begin{itemize}
+\item For independent $X_i \sim N(\mu_i, 1)$, $\sum_{i=1}^m X_i^2 \sim \chi^2_m(\lambda)$
+\item Non-centrality parameter: $\lambda = \sum_{i=1}^m \mu_i^2$ 
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Incorporating SlugPlots: Non-Central $\chi^2$
+
+\small
+Constructing intervals for the non-centrality:
+\begin{itemize}
+\item Find the $\lambda$ which places the Neyman statistic ($N_m$) at the $5^{th}$ percentile of $\chi^2(\lambda)$. 
+\vspace{0.1cm}
+\item The idea behind this is to find the largest $\lambda$ that is compatible with the observed statistic.
+\vspace{0.1cm}
+\item This approach only provides upper bounds for $\lambda$, setting the lower bound at 0.
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Incorporating SlugPlots: Non-Central $\chi^2$
+
+\small
+Constructing the SlugPlot:
+\begin{itemize}
+  \item For each analysis, simultaneously simulate a null distribution of $N_m$, drawing the data from a Normal distribution with the same simulation settings.
+  \vspace{0.1cm}
+  \item For each null observation of $N_m$, compute the upper bound of $\lambda$.
+  \vspace{0.1cm}
+  \item Among these upper bounds, take the $95^{th}$ percentile to be the blue target line.
+  \vspace{0.1cm}
+  \item This process is repeated for the alternative data generating process, drawing these intervals on the SlugPlot. 
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.99)
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.375\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.99), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = TRUE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.98)
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.375\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.98), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = TRUE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Test Sensitivity: Beta(1, 0.97)
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=4.25, message=FALSE, warning=FALSE, out.width="0.375\\linewidth"}
+set.seed(1) 
+# need a single n.t
+beta1 <- legendre.wrap2(n.neyman, n.legendre, 10, "beta", 
+              dist.args = list(shape1 = 1, shape2 = 0.97), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, show.slug = TRUE, silent = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{3}$
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=8.5, message=FALSE, warning=FALSE, out.width="0.75\\linewidth"}
+set.seed(1)
+df3 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 3), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{4}$
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=8.5, message=FALSE, warning=FALSE, out.width="0.75\\linewidth"}
+set.seed(1)
+df4 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 4), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim t_{5}$
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=8.5, message=FALSE, warning=FALSE, out.width="0.75\\linewidth"}
+set.seed(1)
+df5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "t", 
+              dist.args = list(df = 5), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim \text{Gamma}(\alpha = 1)$
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=8.5, message=FALSE, warning=FALSE, out.width="0.75\\linewidth"}
+set.seed(1)
+df5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "gamma", 
+              dist.args = list(shape = 1, rate = 1), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Extending Earlier Examples: $\text{X} \sim \text{Lognormal}(\text{sdLog} = 1)$
+
+```{r echo=FALSE, fig.align="center", fig.height=7.2, fig.width=8.5, message=FALSE, warning=FALSE, out.width="0.75\\linewidth"}
+set.seed(1)
+df5 <- legendre.wrap2(n.neyman, n.legendre, n.t.list, "lognorm", 
+              dist.args = list(sdlog = 1, meanlog = 0), which.basis = 1:4, 
+              chunk.neyman = 1000, t.p.out = "left", ney.p.out = "left",
+              level = 0.95, quantile = 0.95, 
+              moment.match = FALSE, silent = TRUE, show.slug = TRUE)
+```
+
+<!-- SLIDE BREAK -->
+
+## Going Forward
+
+A few thoughts:
+\begin{itemize}
+  \item What if the alternative distribution is misspecified? Is the $\lambda$ estimate conservative?
+  \item Should the generalized $\chi^2$ be used instead of the non-central $\chi^2$?
+  \item How to apply this to real data?
+  \item Choice of simulation settings?
+\end{itemize}
+
+<!-- SLIDE BREAK -->
+
+## Thanks!
+
+... questions?
+
+```{r}
+summary(mles)
+quantile(mles, 0.95)
+mean(mles == 0)
+
+print(xtable(as_tibble(mles)))
+```
+
+
+```{r warning=FALSE}
+mles <- nullSims.ncp(100, n.neyman, n.legendre, 
+             which.basis = 1:4, chunk.neyman = 1000, 
+             t.p.out = "left", ney.p.out = "left")
+```
+
